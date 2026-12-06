@@ -21,6 +21,8 @@
  *   node scripts/catalog-scan.mjs                     # darf.nl, hele sitemap
  *   node scripts/catalog-scan.mjs --limit 20          # eerste 20 producten
  *   node scripts/catalog-scan.mjs --import-snapshot   # bestaande snapshot inlezen
+ *   node scripts/catalog-scan.mjs --source=versvoer --import-snapshot
+ *                                                     # Alaska-snapshot inlezen
  *   node scripts/catalog-scan.mjs --dry-run           # niets schrijven
  *   node scripts/catalog-scan.mjs --list-pending      # wachtende wijzigingen
  *   node scripts/catalog-scan.mjs --approve 12        # wijziging overnemen
@@ -33,13 +35,20 @@ import { DatabaseSync } from "node:sqlite";
 import {
   DARF_BASE,
   HEADERS,
+  applyEnergy,
   parseDetail,
   productFromDetail,
 } from "./lib/darf-parse.mjs";
 
 const DB_FILE = path.join(process.cwd(), ".data", "oervoer.db");
 const SQL_FILE = path.join(process.cwd(), "db", "catalog.sql");
-const SNAPSHOT_FILE = path.join(process.cwd(), "data", "darf-products.json");
+/** Per bron de snapshot die `--import-snapshot` inleest. */
+const SNAPSHOT_FILES = {
+  darf: path.join(process.cwd(), "data", "darf-products.json"),
+  versvoer: path.join(process.cwd(), "data", "versvoer-products.json"),
+};
+/** Bronnen zonder sitemap: die komen alleen uit hun snapshot. */
+const SNAPSHOT_ONLY = new Set(["versvoer"]);
 const LOG_FILE = path.join(process.cwd(), ".data", "catalog-scan.log");
 const LOCK_FILE = path.join(process.cwd(), ".data", "catalog-scan.lock");
 
@@ -123,6 +132,40 @@ function sourceRow(db, key) {
     process.exit(1);
   }
   return row;
+}
+
+/**
+ * Zoekvarianten voor de Alaska-lijn. De productnamen zijn Engels ("Pure
+ * Chicken") terwijl een baasje "kip" typt; de smaak en de samenstelling staan
+ * wel in het Nederlands, dus die gaan als alias mee.
+ */
+function versvoerAliases(entry) {
+  const words = new Set();
+  const add = (value) => {
+    const word = String(value ?? "").toLowerCase().trim();
+    if (word.length >= 3) words.add(word);
+  };
+  add(entry.flavor);
+  for (const part of entry.composition ?? []) add(part.name);
+  return [...words].join(", ");
+}
+
+/**
+ * Zet een snapshot-regel om naar het productformaat dat `upsertProduct`
+ * verwacht. Versvoer publiceert de analyse met Nederlandse labels ("Calcium",
+ * "Energie"); `applyEnergy` maakt daar de canonieke sleutels van en vult de
+ * energie aan als de fabrikant die niet noemt.
+ */
+function snapshotProduct(sourceKey, entry) {
+  if (sourceKey === "versvoer") {
+    const analysis = Object.fromEntries(
+      Object.entries(entry.analysis ?? {}).map(([label, value]) => [String(label).toLowerCase(), value]),
+    );
+    return applyEnergy(
+      { ...entry, wholeAnimal: Boolean(entry.wholeAnimal), analysis, aliases: versvoerAliases(entry) },
+    );
+  }
+  return { ...entry, wholeAnimal: Boolean(entry.wholeAnimal), analysis: entry.analysis ?? {} };
 }
 
 function hashOf(payload) {
@@ -266,6 +309,9 @@ function upsertProduct(db, { sourceId, runId, product }) {
       db.prepare(
         "UPDATE catalog_products SET last_seen = ?, active = 1, missed_runs = 0 WHERE id = ?",
       ).run(stamp, existing.id);
+      // Een alias die later is toegevoegd (bijv. de Nederlandse smaaknaam bij
+      // Alaska) hoort ook op een product dat zelf niet is gewijzigd.
+      addAliases(db, Number(existing.id), product);
     }
     return { status: "gelijk", pending: 0 };
   }
@@ -669,20 +715,21 @@ async function main() {
   const runId = DRY_RUN ? null : startRun(db, source.id, `bron ${SOURCE}`);
   const started = Date.now();
 
-  // 1. Bestaande snapshot inlezen (geen netwerk, wel meteen 130 producten).
+  // 1. Bestaande snapshot inlezen (geen netwerk, wel meteen alle producten).
   if (flag("import-snapshot")) {
-    if (!fs.existsSync(SNAPSHOT_FILE)) {
-      console.error(`Ontbreekt: ${SNAPSHOT_FILE}`);
+    const snapshotFile = SNAPSHOT_FILES[SOURCE];
+    if (!snapshotFile) {
+      console.error(`Geen snapshot voor bron ${SOURCE} (${Object.keys(SNAPSHOT_FILES).join(", ")})`);
       process.exit(1);
     }
-    const snapshot = JSON.parse(fs.readFileSync(SNAPSHOT_FILE, "utf8"));
-    console.log(`snapshot: ${snapshot.length} producten inlezen`);
+    if (!fs.existsSync(snapshotFile)) {
+      console.error(`Ontbreekt: ${snapshotFile}`);
+      process.exit(1);
+    }
+    const snapshot = JSON.parse(fs.readFileSync(snapshotFile, "utf8"));
+    console.log(`snapshot ${SOURCE}: ${snapshot.length} producten inlezen`);
     for (const entry of snapshot) {
-      const product = {
-        ...entry,
-        wholeAnimal: Boolean(entry.wholeAnimal),
-        analysis: entry.analysis ?? {},
-      };
+      const product = snapshotProduct(SOURCE, entry);
       const result = upsertProduct(db, { sourceId: source.id, runId, product });
       counts.found += 1;
       if (result.status === "nieuw") counts.new += 1;
@@ -703,8 +750,8 @@ async function main() {
     return;
   }
 
-  // 2. De bron zelf langs.
-  if (!flag("import-snapshot") || flag("also-scan")) {
+  // 2. De bron zelf langs (alleen bronnen met een sitemap).
+  if (!SNAPSHOT_ONLY.has(source.source_key) && (!flag("import-snapshot") || flag("also-scan"))) {
     const probe = await robotsAllows(DARF_BASE, ["/product/"]);
     console.log(`robots.txt: ${probe.ok ? "ok" : "GEBLOKKEERD"} (${probe.reason})`);
     if (!probe.ok) {

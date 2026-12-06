@@ -426,8 +426,8 @@
   dan DARF, dan de generieke catalogus; de visregel pakt Alaska alleen bij een visvoorkeur.
 - Actions:
   - `data/versvoer-products.json` toegevoegd: 21 Alaska-producten (14 hond, 7 kat), met
-    gewicht, prijs, samenstelling en analyse. Er is nog geen importscript; de snapshot is
-    met de hand van versvoer.nl gecontroleerd.
+    gewicht, prijs, samenstelling en analyse. De snapshot is met de hand van versvoer.nl
+    gecontroleerd; later die dag is hij ook als catalogusbron ingelezen (zie de volgende entry).
   - `src/lib/versvoer.ts` toegevoegd: `alaskaTasteBasisFor` (zelfde smaak en dier),
     `alaskaFishFor` en `alaskaMinerals` (calcium, fosfor en energie per 100 g).
   - `src/lib/shopping.ts` uitgebreid: `fromVersvoer` met `minerals`, Alaska als eerste keuze
@@ -444,3 +444,31 @@
     pup-band (0,58 tegen maximaal 0,48), maar zat onder het oude recept (0,66).
   - Katten krijgen voor lam en eend geen Alaska (die smaken bestaan niet voor de kat) en
     vallen terug op ALRODA; honden krijgen voor elke aangeboden smaak de Alaska Pure.
+
+## 2026-12-06 (Alaska-producten in de catalogus)
+
+- Findings: de catalogustabellen bestonden lokaal nog niet (`.data/oervoer.db` was van 25
+  november, van vóór de catalogus). Lokaal stonden 130 DARF-producten uit de oude snapshot,
+  tegen 246 productpagina's in de sitemap; productie had er al 286 (246 DARF + 40 USDA) via
+  de wekelijkse timer. De 21 Alaska-producten zaten in geen van beide databases: ze leefden
+  alleen in `data/versvoer-products.json` voor de boodschappenlijst, dus de voercheck kon ze
+  niet vinden. De scanner kende maar één bron en had het snapshotpad hardcoded.
+- Conclusions: geen tweede importscript naast `catalog-scan.mjs`, maar de bestaande
+  schrijfweg (`upsertProduct`, wijzigingenlog, aliassen) hergebruiken met een per-bron
+  snapshot en een omzetter per bron. Versvoer heeft geen sitemap die we mogen volgen, dus
+  die bron is snapshot-only. De productnamen zijn Engels ("Pure Chicken") terwijl een baasje
+  "kip" typt; de Nederlandse smaak en samenstelling gaan daarom als alias mee. Aliassen
+  worden voortaan ook gezet op een product dat zelf niet is gewijzigd, anders zou een later
+  toegevoegde alias nooit aankomen.
+- Actions:
+  - `db/catalog.sql`: bron `versvoer` ('versvoer.nl (Alaska)') toegevoegd.
+  - `scripts/catalog-scan.mjs`: `SNAPSHOT_FILES` per bron, `SNAPSHOT_ONLY` (versvoer),
+    `snapshotProduct` (analyse-labels naar kleine letters + `applyEnergy`) en
+    `versvoerAliases` (smaak en samenstelling); de live sitemap-scan draait alleen nog voor
+    DARF. `addAliases` ook bij een ongewijzigd product.
+  - README: bronnen en commando's bijgewerkt, Alaska-sectie vertelt dat de snapshot ook de
+    catalogus in gaat.
+  - Getest: lokale DARF-scan 130 → 246 (116 nieuw, 51 gewijzigd, 0 fouten), daarna
+    `--source=versvoer --import-snapshot` → 21 producten. Catalogus 267 actief, 221 met
+    calcium, 222 met fosfor, 233 met energie. Zoeken op "paard", "vis" en "fazant" vindt de
+    Alaska-producten via de nieuwe aliassen; "kip" en "rund" geven ze verderop in de lijst.

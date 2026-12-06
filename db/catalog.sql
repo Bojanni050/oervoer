@@ -94,6 +94,7 @@ CREATE INDEX IF NOT EXISTS idx_catalog_aliases_alias ON catalog_aliases(alias);
 INSERT OR IGNORE INTO catalog_sources (source_key, name, base_url, kind, active, created_at)
 VALUES
   ('darf', 'darf.nl', 'https://darf.nl', 'web', 1, datetime('now')),
+  ('versvoer', 'versvoer.nl (Alaska)', 'https://www.versvoer.nl', 'web', 1, datetime('now')),
   ('nevo', 'NEVO (RIVM)', '', 'dataset', 1, datetime('now')),
   ('usda', 'USDA FoodData Central', '', 'dataset', 1, datetime('now')),
   ('eigen', 'Eigen producten', '', 'handmatig', 1, datetime('now'));

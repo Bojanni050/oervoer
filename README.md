@@ -174,8 +174,10 @@ grammen uit het advies blijven de norm. De detailpagina's worden lokaal gecachet
 Naast DARF gebruikt de boodschappenlijst de Alaska-lijn van versvoer.nl. Die producten staan
 als momentopname in `data/versvoer-products.json`; `src/lib/versvoer.ts` kiest ermee. De
 snapshot is op 25 november 2026 van de categorie- en detailpagina's gehaald: 21 producten,
-14 voor de hond en 7 voor de kat. Er is nog geen importscript; de snapshot is met de hand
-gecontroleerd.
+14 voor de hond en 7 voor de kat, en met de hand gecontroleerd. Dezelfde snapshot gaat als
+catalogusbron `versvoer` de productdatabase in
+(`npm run catalog:scan -- --source=versvoer --import-snapshot`), zodat de voercheck ze ook
+kan vinden.
 
 | Deel | Betekenis |
 | --- | --- |
@@ -247,10 +249,13 @@ De catalogus is de productdatabase waar de app voedingswaarden uit haalt: welke 
 bestaan er, wat zit erin, en wat is de analyse. Hij wordt gevuld door een scanner die de bron
 bijhoudt en is de bron voor het zoekveld van de voercheck.
 
-**Bronnen.** Nu `darf.nl` — dat levert 340 productpagina's op, vier keer zoveel als de 130 die
-de oude import via vijftien categoriepagina's ophaalde. Dezelfde scanner kan later NEVO (RIVM)
-en USDA FoodData Central als dataset inlezen en Bo's eigen producten als handmatige bron; die
-bronnen staan al in `catalog_sources`.
+**Bronnen.** `darf.nl` is de grote bron: de sitemap levert 246 productpagina's op, tegen de 130
+die de oude import via vijftien categoriepagina's ophaalde. `versvoer.nl` is de tweede bron: de
+21 Alaska-producten uit `data/versvoer-products.json`, ingelezen als snapshot. Versvoer heeft
+geen sitemap die we mogen volgen, dus die bron wordt niet gescand maar bijgewerkt door de
+snapshot opnieuw in te lezen. Dezelfde scanner kan later NEVO (RIVM) en USDA FoodData Central
+als dataset inlezen en Bo's eigen producten als handmatige bron; die bronnen staan al in
+`catalog_sources`.
 
 **Bijhouden.**
 
@@ -259,6 +264,7 @@ npm run catalog:scan                     # hele darf-sitemap langs (≈10 min, 1
 npm run catalog:scan -- --limit 20       # eerste 20 (proefrun)
 npm run catalog:scan -- --only=<slug>    # één product opnieuw
 npm run catalog:scan -- --import-snapshot  # bestaande data/darf-products.json inlezen
+npm run catalog:scan -- --source=versvoer --import-snapshot  # Alaska-snapshot inlezen
 npm run catalog:scan -- --dry-run        # laten zien wat er zou gebeuren
 npm run catalog:stats                    # stand: aantallen en laatste run
 npm run catalog:pending                  # wijzigingen die op goedkeuring wachten
