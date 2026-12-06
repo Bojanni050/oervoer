@@ -408,3 +408,39 @@
     konijn, 10 kg, meer karkas) geeft voor elke smaak een heel-dierproduct en echte losse
     delen waar beschikbaar. De samenstelling bleef 15/15/35/5,3/11,9/17,8% (1500/1500/3500/
     530/1190/1780 g).
+
+## 2026-12-06 (Alaska-producten in de boodschappenlijst)
+
+- Findings: De checkout stond 18 commits achter `origin/master`; het Alaska-werk was
+  ongecommit en op de oude basis gebouwd. Op origin waren inmiddels mineralen per
+  boodschappenregel, de voercheck en de catalogus bijgekomen en was voorraad/picklist
+  verdwenen; `shopping.ts` en `advice.ts` waren daar allebei gewijzigd. In het oude recept
+  had `100%` 17,9% los bot naast 35% karkas, terwijl de lijst bij karkas, spier en gemalen
+  hetzelfde heel-dierproduct zet: het bot in het karkas werd zo dubbel geteld.
+- Conclusions: Alaska Pure is, net als ALRODA Puur, één dier met spiervlees, bot en orgaan.
+  Daarom is het een smaakbasis voor gemalen, karkas en spier en geen vervanging van de
+  berekende samenstelling; de Complete-lijnen blijven eruit. Karkas rekenen we als deel met
+  45% bot, zodat het losse bot alleen aanvult tot 15% bot per stijl; pens en orgaan samen
+  zijn ook 15%. De mineralen moeten van het product komen dat op de lijst staat, anders
+  toetst de calciumcheck een ander rantsoen dan de klant koopt. Volgorde blijft Alaska,
+  dan DARF, dan de generieke catalogus; de visregel pakt Alaska alleen bij een visvoorkeur.
+- Actions:
+  - `data/versvoer-products.json` toegevoegd: 21 Alaska-producten (14 hond, 7 kat), met
+    gewicht, prijs, samenstelling en analyse. Er is nog geen importscript; de snapshot is
+    met de hand van versvoer.nl gecontroleerd.
+  - `src/lib/versvoer.ts` toegevoegd: `alaskaTasteBasisFor` (zelfde smaak en dier),
+    `alaskaFishFor` en `alaskaMinerals` (calcium, fosfor en energie per 100 g).
+  - `src/lib/shopping.ts` uitgebreid: `fromVersvoer` met `minerals`, Alaska als eerste keuze
+    voor gemalen/karkas/spier op de totale grammen per smaak (`wholeAnimalTotals`), en de
+    visregel. Zonder Alaska-match blijven DARF en de generieke lijst ongewijzigd.
+  - `src/lib/advice.ts`: `recipe100`, `recipePlus` en `average` vervangen door één
+    `recipeFor(kind)` met `CARCASS_SHARE` (0 / 30 / 15%) en `CARCASS_BONE_RATIO` (0,45).
+  - README: recepttabel bijgewerkt naar de nieuwe opbouw, sectie "Alaska-producten"
+    toegevoegd en de projectstructuur aangevuld.
+  - Getest: `npm run typecheck` en `npm run build` slagen. Een script met tien adviezen
+    (hond en kat, drie stijlen, zonder pens/vis, pup, zalmvoorkeur) laat de samenstelling
+    optellen tot 100%, calcium tussen 0,29 en 0,63 g per 100 g (binnen de FEDIAF-band voor
+    volwassen dieren) en Ca/P tussen 1,16 en 1,51. Pup + `Gemalen Plus` blijft boven de
+    pup-band (0,58 tegen maximaal 0,48), maar zat onder het oude recept (0,66).
+  - Katten krijgen voor lam en eend geen Alaska (die smaken bestaan niet voor de kat) en
+    vallen terug op ALRODA; honden krijgen voor elke aangeboden smaak de Alaska Pure.

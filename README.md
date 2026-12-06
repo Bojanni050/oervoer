@@ -41,8 +41,8 @@ npm start
   boodschappenlijst komen en hoe de grammen over de smaken worden verdeeld.
 - **Boodschappenlijst** — bij elk advies horen concrete producten per samenstellingsdeel, met
   winkeltype (supermarkt, slager, visboer of online). Waar mogelijk staat er een echt
-  DARF-product bij met gewicht, prijs en link; ontbreekt dat, dan valt de regel terug op een
-  generieke suggestie. Afvinkbaar op papier en printbaar met het advies mee.
+  DARF- of Alaska-product bij met gewicht, prijs en link; ontbreekt dat, dan valt de regel
+  terug op een generieke suggestie. Afvinkbaar op papier en printbaar met het advies mee.
 - **Eigen link** — elk advies wordt opgeslagen en is printbaar via `/advies/<id>`. Handig om
   mee te geven of later terug te zoeken.
 - **Account** — registreren met naam, e-mail en een optionele profielfoto. Daarna kun je je
@@ -66,18 +66,22 @@ Het dagrantsoen is lichaamsgewicht × factor, met 35 gram per kg voor katten en 
 voor honden. Puppy's en kittens krijgen drie maaltijden per dag, volwassen dieren twee. De
 aanbevolen pakketgrootte is het kleinste pakket dat ongeveer vier weken meegaat.
 
-De menu-opbouw volgt de originele generator:
+De menu-opbouw volgt de originele generator, maar rekent karkas als een deel met bot erin:
 
 | Intern | Voor de bezoeker | Opbouw |
 | --- | --- | --- |
-| `Gemalen Plus` | Meer gemalen | 15% vis, 15% pens (alleen hond), rest gemalen vlees |
-| `100% OerVoer` | Meer karkas | 15% vis, 15% pens (alleen hond), helft van de rest karkas, daarna orgaan (15%), spiervlees (40%) en bot (rest) |
-| `Combinatie` | Van beide wat | de helft volgens `100%`, de helft volgens `Gemalen Plus` |
+| `Gemalen Plus` | Meer gemalen | 15% vis, 7,5% pens (alleen hond), 7,5% orgaan, 15% los bot, rest gemalen vlees |
+| `100% OerVoer` | Meer karkas | 15% vis, 7,5% pens (alleen hond), 30% karkas, 7,5% orgaan, 1,5% los bot, rest spiervlees |
+| `Combinatie` | Van beide wat | 15% vis, 7,5% pens (alleen hond), 15% karkas, 7,5% orgaan, 8,2% los bot, rest gemalen vlees |
+
+Karkas is geen puur vleesdeel: 45% ervan telt als bot. Daarom zakt het losse bot zodra er
+karkas in het menu zit, zodat elke stijl op 15% bot uitkomt — bij `100%` zit dat bot vooral in
+het karkas, bij `Gemalen Plus` ligt het los. Pens en orgaan samen zijn ook 15%.
 
 Bij het advies worden vis en pens overgeslagen als de bezoeker die uitsluit; de ruimte gaat
-naar de overige onderdelen. Katten krijgen standaard geen pens. De percentages worden op één
-decimaal afgerond en de grammen daarvan afgeleid, zodat de samenstelling altijd optelt tot
-100%.
+naar de overige onderdelen (zonder pens naar orgaan en spiervlees of gemalen vlees). Katten
+krijgen standaard geen pens. De percentages worden op één decimaal afgerond en de grammen
+daarvan afgeleid, zodat de samenstelling altijd optelt tot 100%.
 
 ### Calcium en fosfor
 
@@ -164,6 +168,43 @@ een product voor een smaak of deel ontbreekt, valt de regel terug op de generiek
 Prijzen en gewichten zijn een momentopname van darf.nl. De app toont ze als voorbeeld; de
 grammen uit het advies blijven de norm. De detailpagina's worden lokaal gecachet in
 `.data/darf-cache` (git-ignored) zodat opnieuw importeren snel gaat.
+
+## Alaska-producten
+
+Naast DARF gebruikt de boodschappenlijst de Alaska-lijn van versvoer.nl. Die producten staan
+als momentopname in `data/versvoer-products.json`; `src/lib/versvoer.ts` kiest ermee. De
+snapshot is op 25 november 2026 van de categorie- en detailpagina's gehaald: 21 producten,
+14 voor de hond en 7 voor de kat. Er is nog geen importscript; de snapshot is met de hand
+gecontroleerd.
+
+| Deel | Betekenis |
+| --- | --- |
+| `heel` | Alaska Pure van één dier: spiervlees, bot en orgaan in één worst, plus groente |
+| `compleet` | Puppy Complete, Kitten Complete, de Complete-lijn en de combidozen |
+
+De Pure-lijn is juridisch aanvullend voer (geen toegevoegde vitaminen), net als ALRODA Puur.
+Daarom is het een smaakbasis (`heel`) en geen vervanging van de berekende samenstelling. De
+Complete-lijn, Puppy Complete en Kitten Complete doen niet mee: `puppyOnly` en `kittenOnly`
+houden ze buiten het advies, ook als het dier in die levensfase zit.
+
+De selectie per regel is:
+
+1. een Alaska Pure-worst van dezelfde smaak en hetzelfde dier (hond krijgt geen kat-product
+   en andersom) voor gemalen, karkas en spier;
+2. anders het bestaande DARF-product;
+3. anders de generieke catalogus.
+
+De visregel pakt een Alaska-visworst als de bezoeker zalm of vis als voorkeur koos (Pure
+Salmon voor de hond, Pure Fish met zalm, haring en ansjovis voor de kat); zonder die voorkeur
+blijft de DARF-viskeuze staan. Pens, orgaan en bot komen altijd uit DARF of de generieke
+lijst, omdat Alaska die niet als los deel verkoopt. De grammen en percentages uit het advies
+veranderen hierdoor niet.
+
+De analyse van elk Alaska-product (calcium, fosfor en energie per 100 g) gaat mee de
+boodschappenlijst in, net als bij DARF. Zo telt de calciumtoets met de waarde van het product
+dat daadwerkelijk op de lijst staat. Prijzen en gewichten zijn een momentopname van
+versvoer.nl; de lijst kiest de grootste verpakking die binnen de grammen past en anders de
+kleinste (800 g voor de hondenlijn, 250 g voor de kattenlijn).
 
 ## Voercheck en dieetdagboek
 
@@ -300,6 +341,7 @@ src/
     advice.ts                dagrantsoen en menu-opbouw voor het advies
     shopping.ts              boodschappenlijst per smaak, met DARF en fallback
     darf.ts                  DARF-producten kiezen per samenstellingsdeel
+    versvoer.ts              Alaska-producten kiezen per samenstellingsdeel
     catalog.ts               catalogus: schema, zoeken, statistieken, wachtende wijzigingen
     auth.ts                  wachtwoorden, sessies en cookie
     photo.ts                 uploadvalidatie en opslag als BLOB
@@ -313,6 +355,7 @@ scripts/lib/darf-parse.mjs   DARF-pagina's lezen (cheerio) en producten afleiden
 scripts/set-admin.mjs        account promoveren tot beheerder
 db/catalog.sql               opbouw van de catalogustabellen (app én scanner)
 data/darf-products.json      snapshot van de DARF-producten voor de app
+data/versvoer-products.json  snapshot van de Alaska-producten voor de app
 oervoer/, gtk/               originele Python 2 / GTK-app (archief)
 data/                        DARF-snapshot en archiefbestanden
 oervoer-django/              originele Django-poging (archief)

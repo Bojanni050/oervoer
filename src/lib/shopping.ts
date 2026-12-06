@@ -20,6 +20,12 @@ import {
   type MineralReport,
   type MineralValues,
 } from "./minerals";
+import {
+  alaskaFishFor,
+  alaskaMinerals,
+  alaskaTasteBasisFor,
+  type VersvoerProduct,
+} from "./versvoer";
 import type { AdviceRecord } from "./types";
 
 export type StoreKind = "Supermarkt" | "Slager" | "Visboer" | "Online";
@@ -213,6 +219,18 @@ function fromDarf(product: DarfProduct, note?: string): ShopProduct {
   };
 }
 
+function fromVersvoer(product: VersvoerProduct, note?: string): ShopProduct {
+  return {
+    name: product.name,
+    store: "Online",
+    note,
+    url: product.url,
+    priceCents: product.priceCents ?? undefined,
+    weightG: product.weightG ?? undefined,
+    minerals: alaskaMinerals(product),
+  };
+}
+
 /** Mineralen van een regel: die van het voorgestelde product, anders die van het deel. */
 function lineMinerals(products: ShopProduct[], partKey: string): MineralValues {
   return products.find((product) => product.minerals)?.minerals ?? partMinerals(partKey);
@@ -328,14 +346,20 @@ export function shoppingListFor(
   );
   const { choices: meatChoices, preferred } = meatChoicesFor(likes, advice.donts);
   const wholeTotals = wholeAnimalTotals(composition, meatChoices, preferred);
+  // Een visvoorkeur krijgt een echte visworst van Versvoer; zonder die
+  // voorkeur blijft de bestaande DARF-viskeuze staan.
+  const wantsFish = likes.includes("ZALM") || likes.includes("VIS");
+  const alaskaFish = wantsFish ? alaskaFishFor(advice.ras) : undefined;
   const lines: ShoppingLine[] = [];
 
   for (const part of composition) {
     if (part.key === "vis") {
-      const products = darfOrFallback(
-        fishFor(likes, advice.donts.map((dont) => dont.toUpperCase())),
-        visProducts(likes),
-      );
+      const products = alaskaFish
+        ? [fromVersvoer(alaskaFish, "vis")]
+        : darfOrFallback(
+            fishFor(likes, advice.donts.map((dont) => dont.toUpperCase())),
+            visProducts(likes),
+          );
       const minerals = lineMinerals(products, "vis");
       lines.push({
         key: "vis",
@@ -388,8 +412,15 @@ export function shoppingListFor(
         products = darfOrFallback(darf, fallback);
       } else {
         const fallback = CATALOG[protein]?.[partKey] ?? [];
-        const darf = wholeAnimalFor(protein, wholeTotals.get(protein) ?? amounts[index]);
-        products = darfOrFallback(darf, fallback, "heel dier");
+        const grams = wholeTotals.get(protein) ?? amounts[index];
+        // Eerst een Alaska-worst van hetzelfde dier en dezelfde smaak. Die
+        // dekt, net als ALRODA Puur, spiervlees, bot en orgaan in één pak.
+        // Zonder match blijven de DARF-keuze en daarna de generieke lijst
+        // ongewijzigd.
+        const alaska = alaskaTasteBasisFor(protein, grams, advice.ras);
+        products = alaska
+          ? [fromVersvoer(alaska, "heel dier")]
+          : darfOrFallback(wholeAnimalFor(protein, grams), fallback, "heel dier");
       }
 
       const minerals = lineMinerals(products, part.key);

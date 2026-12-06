@@ -136,43 +136,30 @@ function emptyFractions(): Fractions {
  * Recept van het 100%-menu. De percentages worden na elkaar over de
  * resterende ruimte verdeeld, precies zoals in de oorspronkelijke generator.
  */
-function recipe100(options: { pens: boolean; vis: boolean }): Fractions {
+const CARCASS_SHARE: Record<PackageKind, number> = {
+  PLUS: 0,
+  "100": 0.3,
+  COMBI: 0.15,
+};
+
+// Karkas is geen puur vleesdeel: we rekenen met een expliciete, aannemelijke
+// botcorrectie zodat het bot in de karkas niet opnieuw als los bot verschijnt.
+const CARCASS_BONE_RATIO = 0.45;
+
+function recipeFor(kind: PackageKind, options: { pens: boolean; vis: boolean }): Fractions {
   const parts = emptyFractions();
-  let rest = 1;
+  const vis = options.vis ? 0.15 : 0;
+  const pens = options.pens ? 0.075 : 0;
+  const carcass = CARCASS_SHARE[kind];
+  const carcassBone = carcass * CARCASS_BONE_RATIO;
+  const carcassMeat = carcass - carcassBone;
 
-  if (options.vis) {
-    parts.vis = rest * 0.15;
-    rest -= parts.vis;
-  }
-  if (options.pens) {
-    parts.pens = 0.15;
-    rest -= parts.pens;
-  }
-
-  parts.karkas = rest / 2;
-  rest -= parts.karkas;
-  parts.orgaan = rest * 0.15;
-  rest -= parts.orgaan;
-  parts.spier = rest * 0.4;
-  rest -= parts.spier;
-  parts.bot = rest;
-
-  return parts;
-}
-
-function recipePlus(options: { pens: boolean; vis: boolean }): Fractions {
-  const parts = emptyFractions();
-  let rest = 1;
-
-  if (options.vis) {
-    parts.vis = rest * 0.15;
-    rest -= parts.vis;
-  }
-  if (options.pens) {
-    parts.pens = 0.15;
-    rest -= parts.pens;
-  }
-  parts.gemalen = rest;
+  parts.vis = vis;
+  parts.pens = pens;
+  parts.karkas = carcass;
+  parts.orgaan = 0.15 - pens;
+  parts.bot = Math.max(0, 0.15 - carcassBone);
+  parts[kind === "100" ? "spier" : "gemalen"] = 0.7 - vis - carcassMeat;
 
   return parts;
 }
@@ -186,12 +173,7 @@ export function compositionFor(input: AdviceInput): CompositionPart[] {
     vis: !avoidVis,
   };
 
-  const parts =
-    input.kind === "PLUS"
-      ? recipePlus(options)
-      : input.kind === "COMBI"
-        ? average(recipe100(options), recipePlus(options))
-        : recipe100(options);
+  const parts = recipeFor(input.kind, options);
 
   const packageGrams = input.packageKg * 1000;
   const composition = PART_ORDER.map((key) => {
@@ -210,12 +192,6 @@ export function compositionFor(input: AdviceInput): CompositionPart[] {
     ...part,
     grams: Math.round((part.percent / 100) * packageGrams),
   }));
-}
-
-function average(a: Fractions, b: Fractions): Fractions {
-  const parts = emptyFractions();
-  for (const key of PART_ORDER) parts[key] = (a[key] + b[key]) / 2;
-  return parts;
 }
 
 export function buildAdvice(input: AdviceInput): AdviceResult {
