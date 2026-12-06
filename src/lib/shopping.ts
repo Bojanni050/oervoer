@@ -21,11 +21,12 @@ import {
   type MineralValues,
 } from "./minerals";
 import {
-  alaskaFishFor,
-  alaskaMinerals,
-  alaskaTasteBasisFor,
-  type VersvoerProduct,
-} from "./versvoer";
+  afeFishFor,
+  afeMinerals,
+  afePartFor,
+  afeTasteBasisFor,
+  type AfeProduct,
+} from "./afe";
 import type { AdviceRecord } from "./types";
 
 export type StoreKind = "Supermarkt" | "Slager" | "Visboer" | "Online";
@@ -219,7 +220,7 @@ function fromDarf(product: DarfProduct, note?: string): ShopProduct {
   };
 }
 
-function fromVersvoer(product: VersvoerProduct, note?: string): ShopProduct {
+function fromAfe(product: AfeProduct, note?: string): ShopProduct {
   return {
     name: product.name,
     store: "Online",
@@ -227,7 +228,7 @@ function fromVersvoer(product: VersvoerProduct, note?: string): ShopProduct {
     url: product.url,
     priceCents: product.priceCents ?? undefined,
     weightG: product.weightG ?? undefined,
-    minerals: alaskaMinerals(product),
+    minerals: afeMinerals(product),
   };
 }
 
@@ -346,16 +347,16 @@ export function shoppingListFor(
   );
   const { choices: meatChoices, preferred } = meatChoicesFor(likes, advice.donts);
   const wholeTotals = wholeAnimalTotals(composition, meatChoices, preferred);
-  // Een visvoorkeur krijgt een echte visworst van Versvoer; zonder die
-  // voorkeur blijft de bestaande DARF-viskeuze staan.
+  // Een visvoorkeur krijgt een echte visworst van AFE; zonder die voorkeur
+  // blijft de bestaande DARF-viskeuze staan.
   const wantsFish = likes.includes("ZALM") || likes.includes("VIS");
-  const alaskaFish = wantsFish ? alaskaFishFor(advice.ras) : undefined;
+  const afeFish = wantsFish ? afeFishFor(advice.ras) : undefined;
   const lines: ShoppingLine[] = [];
 
   for (const part of composition) {
     if (part.key === "vis") {
-      const products = alaskaFish
-        ? [fromVersvoer(alaskaFish, "vis")]
+      const products = afeFish
+        ? [fromAfe(afeFish, "vis")]
         : darfOrFallback(
             fishFor(likes, advice.donts.map((dont) => dont.toUpperCase())),
             visProducts(likes),
@@ -374,13 +375,16 @@ export function shoppingListFor(
     }
 
     if (part.key === "pens") {
-      const products = darfOrFallback(
-        pensFor(meatChoices, advice.donts.map((dont) => dont.toUpperCase())),
-        [
-          { name: "Pens", store: "Slager" },
-          { name: "Pens (diepvries)", store: "Online" },
-        ],
-      );
+      const afePens = afePartFor("pens", part.grams, advice.ras);
+      const products = afePens
+        ? [fromAfe(afePens, "pens")]
+        : darfOrFallback(
+            pensFor(meatChoices, advice.donts.map((dont) => dont.toUpperCase())),
+            [
+              { name: "Pens", store: "Slager" },
+              { name: "Pens (diepvries)", store: "Online" },
+            ],
+          );
       const minerals = lineMinerals(products, "pens");
       lines.push({
         key: "pens",
@@ -405,21 +409,21 @@ export function shoppingListFor(
           (CATALOG[protein]?.[partKey]?.length ?? 0) > 0
             ? (CATALOG[protein]?.[partKey] ?? [])
             : genericOrganProducts();
+        const afe = afePartFor(partKey, amounts[index], advice.ras, protein);
         const darf =
           partKey === "orgaan"
             ? organFor(protein, amounts[index])
             : boneFor(protein, amounts[index]);
-        products = darfOrFallback(darf, fallback);
+        products = afe ? [fromAfe(afe, partKey)] : darfOrFallback(darf, fallback);
       } else {
         const fallback = CATALOG[protein]?.[partKey] ?? [];
         const grams = wholeTotals.get(protein) ?? amounts[index];
-        // Eerst een Alaska-worst van hetzelfde dier en dezelfde smaak. Die
-        // dekt, net als ALRODA Puur, spiervlees, bot en orgaan in één pak.
-        // Zonder match blijven de DARF-keuze en daarna de generieke lijst
-        // ongewijzigd.
-        const alaska = alaskaTasteBasisFor(protein, grams, advice.ras);
-        products = alaska
-          ? [fromVersvoer(alaska, "heel dier")]
+        // Eerst een Pure-worst van hetzelfde dier en dezelfde smaak. Die dekt,
+        // net als ALRODA Puur, spiervlees, bot en orgaan in één pak. Zonder
+        // match blijven de DARF-keuze en daarna de generieke lijst ongewijzigd.
+        const basis = afeTasteBasisFor(protein, grams, advice.ras);
+        products = basis
+          ? [fromAfe(basis, "heel dier")]
           : darfOrFallback(wholeAnimalFor(protein, grams), fallback, "heel dier");
       }
 

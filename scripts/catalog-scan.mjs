@@ -21,8 +21,9 @@
  *   node scripts/catalog-scan.mjs                     # darf.nl, hele sitemap
  *   node scripts/catalog-scan.mjs --limit 20          # eerste 20 producten
  *   node scripts/catalog-scan.mjs --import-snapshot   # bestaande snapshot inlezen
- *   node scripts/catalog-scan.mjs --source=versvoer --import-snapshot
- *                                                     # Alaska-snapshot inlezen
+ *   node scripts/catalog-scan.mjs --source=afe        # KVV bij animalfoodexpress.nl
+ *   node scripts/catalog-scan.mjs --source=afe --import-snapshot
+ *                                                     # snapshot inlezen, niet crawlen
  *   node scripts/catalog-scan.mjs --dry-run           # niets schrijven
  *   node scripts/catalog-scan.mjs --list-pending      # wachtende wijzigingen
  *   node scripts/catalog-scan.mjs --approve 12        # wijziging overnemen
@@ -39,16 +40,16 @@ import {
   parseDetail,
   productFromDetail,
 } from "./lib/darf-parse.mjs";
+import { AFE_BASE, AFE_CATEGORIES, parseAfeProduct, parseListing } from "./lib/afe-parse.mjs";
 
 const DB_FILE = path.join(process.cwd(), ".data", "oervoer.db");
 const SQL_FILE = path.join(process.cwd(), "db", "catalog.sql");
 /** Per bron de snapshot die `--import-snapshot` inleest. */
 const SNAPSHOT_FILES = {
   darf: path.join(process.cwd(), "data", "darf-products.json"),
-  versvoer: path.join(process.cwd(), "data", "versvoer-products.json"),
+  afe: path.join(process.cwd(), "data", "afe-products.json"),
 };
 /** Bronnen zonder sitemap: die komen alleen uit hun snapshot. */
-const SNAPSHOT_ONLY = new Set(["versvoer"]);
 const LOG_FILE = path.join(process.cwd(), ".data", "catalog-scan.log");
 const LOCK_FILE = path.join(process.cwd(), ".data", "catalog-scan.lock");
 
@@ -135,37 +136,13 @@ function sourceRow(db, key) {
 }
 
 /**
- * Zoekvarianten voor de Alaska-lijn. De productnamen zijn Engels ("Pure
- * Chicken") terwijl een baasje "kip" typt; de smaak en de samenstelling staan
- * wel in het Nederlands, dus die gaan als alias mee.
- */
-function versvoerAliases(entry) {
-  const words = new Set();
-  const add = (value) => {
-    const word = String(value ?? "").toLowerCase().trim();
-    if (word.length >= 3) words.add(word);
-  };
-  add(entry.flavor);
-  for (const part of entry.composition ?? []) add(part.name);
-  return [...words].join(", ");
-}
-
-/**
  * Zet een snapshot-regel om naar het productformaat dat `upsertProduct`
- * verwacht. Versvoer publiceert de analyse met Nederlandse labels ("Calcium",
- * "Energie"); `applyEnergy` maakt daar de canonieke sleutels van en vult de
- * energie aan als de fabrikant die niet noemt.
+ * verwacht. De AFE-snapshot wordt door dit script zelf geschreven en heeft al
+ * de canonieke analysesleutels; `applyEnergy` vult alleen de energie aan als de
+ * fabrikant die niet noemt.
  */
-function snapshotProduct(sourceKey, entry) {
-  if (sourceKey === "versvoer") {
-    const analysis = Object.fromEntries(
-      Object.entries(entry.analysis ?? {}).map(([label, value]) => [String(label).toLowerCase(), value]),
-    );
-    return applyEnergy(
-      { ...entry, wholeAnimal: Boolean(entry.wholeAnimal), analysis, aliases: versvoerAliases(entry) },
-    );
-  }
-  return { ...entry, wholeAnimal: Boolean(entry.wholeAnimal), analysis: entry.analysis ?? {} };
+function snapshotProduct(entry) {
+  return applyEnergy({ ...entry, wholeAnimal: Boolean(entry.wholeAnimal), analysis: entry.analysis ?? {} });
 }
 
 function hashOf(payload) {
@@ -683,6 +660,138 @@ function importIngredients(db, source, runId, counts) {
   }
 }
 
+/**
+ * Producten die deze run niet meer gezien zijn, gaan pas na MISS_LIMIT gemiste
+ * runs op inactief: één mislukte pagina mag een product niet laten verdwijnen.
+ */
+function deactivateMissing(db, source, seen) {
+  const rows = db
+    .prepare("SELECT id, external_id, missed_runs FROM catalog_products WHERE source_id = ?")
+    .all(source.id);
+  let deactivated = 0;
+  const bump = db.prepare("UPDATE catalog_products SET missed_runs = ?, active = ? WHERE id = ?");
+  for (const row of rows) {
+    if (seen.has(row.external_id)) continue;
+    const missed = Number(row.missed_runs ?? 0) + 1;
+    const active = missed >= MISS_LIMIT ? 0 : 1;
+    bump.run(missed, active, row.id);
+    if (active === 0) deactivated += 1;
+  }
+  if (deactivated > 0) console.log(`  ${deactivated} product(en) na ${MISS_LIMIT} gemiste runs op inactief gezet`);
+}
+
+/** De velden die de boodschappenlijst uit de snapshot leest. */
+const SNAPSHOT_FIELDS = [
+  "slug", "url", "name", "brand", "animal", "weightG", "priceCents", "available",
+  "flavor", "part", "wholeAnimal", "fish", "puppyOnly", "kittenOnly", "ingredients",
+  "description", "composition", "analysis",
+];
+
+/**
+ * Schrijft de crawl weg als snapshot, zodat de boodschappenlijst bij AFE kan
+ * bestellen zonder bij elk bezoek te scrapen. Alleen een volledige, geslaagde
+ * crawl schrijft: een halve run zou producten uit de lijst laten verdwijnen.
+ */
+function writeAfeSnapshot(products) {
+  const rows = products
+    .map((product) => Object.fromEntries(SNAPSHOT_FIELDS.map((field) => [field, product[field] ?? null])))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), "nl"));
+  const file = SNAPSHOT_FILES.afe;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(rows, null, 2)}\n`);
+  console.log(`snapshot: ${rows.length} producten naar ${path.relative(process.cwd(), file) || file}`);
+}
+
+/**
+ * Loopt de KVV-categorieën van animalfoodexpress.nl langs. Eerst de
+ * categoriepagina's (12 producten per pagina, `?page=N`), dan elke productpagina
+ * voor de analyse. Producten die in zowel de honden- als de kattencategorie
+ * staan, worden één rij met dier BEIDE.
+ */
+async function crawlAfe(db, source, runId, counts) {
+  const probe = await robotsAllows(AFE_BASE, AFE_CATEGORIES.map((category) => `${category.path}/`));
+  console.log(`robots.txt: ${probe.ok ? "ok" : "GEBLOKKEERD"} (${probe.reason})`);
+  if (!probe.ok) {
+    if (runId) finishRun(db, runId, { ...counts, sourceId: source.id }, "fout", probe.reason);
+    process.exit(1);
+  }
+
+  const found = new Map();
+  let requests = 0;
+  const pause = async () => {
+    if (requests > 0) await sleep(DELAY);
+    requests += 1;
+  };
+
+  for (const category of AFE_CATEGORIES) {
+    let url = `${AFE_BASE}${category.path}`;
+    for (let page = 1; page <= 60 && url; page += 1) {
+      await pause();
+      const listing = await fetchPage(url);
+      if (listing.status !== 200) {
+        counts.errors += 1;
+        console.error(`  HTTP ${listing.status} ${url}`);
+        break;
+      }
+      const { items, nextUrl } = parseListing(listing.html);
+      console.log(`  ${category.path} pagina ${page}: ${items.length} producten`);
+
+      for (const item of items) {
+        if (LIMIT > 0 && found.size >= LIMIT) break;
+        const productUrl = new URL(item.url, AFE_BASE).href;
+        await pause();
+        const detail = await fetchPage(productUrl);
+        counts.found += 1;
+        if (detail.status === 404) {
+          counts.notFound += 1;
+          log(`  404 ${item.url}`);
+          continue;
+        }
+        if (detail.status !== 200) {
+          counts.errors += 1;
+          console.error(`  HTTP ${detail.status} ${item.url}`);
+          continue;
+        }
+        let product;
+        try {
+          product = parseAfeProduct(detail.html, { url: productUrl, animal: category.animal, listing: item });
+        } catch (error) {
+          counts.errors += 1;
+          console.error(`  fout ${item.url}: ${error.message}`);
+          continue;
+        }
+        const earlier = found.get(product.slug);
+        if (earlier) {
+          // Zelfde artikel in de honden- en de kattencategorie.
+          if (earlier.animal !== product.animal) earlier.animal = "BEIDE";
+          continue;
+        }
+        found.set(product.slug, product);
+        if (found.size % 25 === 0) console.log(`  ${found.size} producten gehad`);
+      }
+
+      url = nextUrl ? new URL(nextUrl.replace(/&amp;/g, "&"), AFE_BASE).href : null;
+      if (LIMIT > 0 && found.size >= LIMIT) break;
+    }
+  }
+
+  const products = [...found.values()];
+  for (const product of products) {
+    const result = upsertProduct(db, { sourceId: source.id, runId, product });
+    if (result.status === "nieuw") counts.new += 1;
+    else if (result.status === "gelijk") counts.unchanged += 1;
+    else counts.changed += 1;
+    if (result.status === "nieuw" || result.status === "wacht" || result.pending) {
+      log(`  ${result.status.padEnd(9)} ${product.slug} ${product.name}`);
+    }
+  }
+
+  if (LIMIT === 0 && !DRY_RUN && products.length > 0) {
+    deactivateMissing(db, source, new Set(found.keys()));
+    writeAfeSnapshot(products);
+  }
+}
+
 async function main() {
   const db = openDb();
 
@@ -729,7 +838,7 @@ async function main() {
     const snapshot = JSON.parse(fs.readFileSync(snapshotFile, "utf8"));
     console.log(`snapshot ${SOURCE}: ${snapshot.length} producten inlezen`);
     for (const entry of snapshot) {
-      const product = snapshotProduct(SOURCE, entry);
+      const product = snapshotProduct(entry);
       const result = upsertProduct(db, { sourceId: source.id, runId, product });
       counts.found += 1;
       if (result.status === "nieuw") counts.new += 1;
@@ -750,8 +859,13 @@ async function main() {
     return;
   }
 
-  // 2. De bron zelf langs (alleen bronnen met een sitemap).
-  if (!SNAPSHOT_ONLY.has(source.source_key) && (!flag("import-snapshot") || flag("also-scan"))) {
+  // 2b. animalfoodexpress.nl: de KVV-categorieën, geen sitemap.
+  if (source.source_key === "afe" && (!flag("import-snapshot") || flag("also-scan"))) {
+    await crawlAfe(db, source, runId, counts);
+  }
+
+  // 2c. De bron zelf langs (alleen bronnen met een sitemap).
+  if (source.source_key === "darf" && (!flag("import-snapshot") || flag("also-scan"))) {
     const probe = await robotsAllows(DARF_BASE, ["/product/"]);
     console.log(`robots.txt: ${probe.ok ? "ok" : "GEBLOKKEERD"} (${probe.reason})`);
     if (!probe.ok) {
@@ -825,19 +939,7 @@ async function main() {
     // Verdwenen producten: pas na MISS_LIMIT runs op inactief. Alleen bij een
     // volledige run, anders zou een --limit de rest ten onrechte afschrijven.
     if (LIMIT === 0 && only.length === 0 && !DRY_RUN && seen.size > 0) {
-      const rows = db
-        .prepare("SELECT id, external_id, missed_runs FROM catalog_products WHERE source_id = ?")
-        .all(source.id);
-      let deactivated = 0;
-      const bump = db.prepare("UPDATE catalog_products SET missed_runs = ?, active = ? WHERE id = ?");
-      for (const row of rows) {
-        if (seen.has(row.external_id)) continue;
-        const missed = Number(row.missed_runs ?? 0) + 1;
-        const active = missed >= MISS_LIMIT ? 0 : 1;
-        bump.run(missed, active, row.id);
-        if (active === 0) deactivated += 1;
-      }
-      if (deactivated > 0) console.log(`  ${deactivated} product(en) na ${MISS_LIMIT} gemiste runs op inactief gezet`);
+      deactivateMissing(db, source, seen);
     }
   }
 

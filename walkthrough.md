@@ -472,3 +472,46 @@
     `--source=versvoer --import-snapshot` → 21 producten. Catalogus 267 actief, 221 met
     calcium, 222 met fosfor, 233 met energie. Zoeken op "paard", "vis" en "fazant" vindt de
     Alaska-producten via de nieuwe aliassen; "kip" en "rund" geven ze verderop in de lijst.
+
+## 2026-12-06 (animalfoodexpress.nl als KVV-bron)
+
+- Findings: de Alaska-snapshot van versvoer.nl gaf 21 producten en was niet te verversen
+  zonder handwerk. AFE verkoopt de hele KVV-lijn (hond en kat, alle merken in het assortiment),
+  zet per product een analysedtabel neer met calcium, fosfor en energie, en is per worst 0,70
+  tot 1,55 euro goedkoper. Bo koos: AFE vervangt versvoer in de catalogus, AFE komt ook op de
+  boodschappenlijst, en de scope is de hele KVV, niet alleen de Alaska-lijn.
+- Conclusions: AFE is een gewone catalogusbron met de artikelnummer als product-id, geen
+  momentopname meer. De scanner crawlt `/kvv/hond` en `/kvv/kat`, schrijft de rijen naar de
+  database en schrijft aan het eind van een volledige run ook `data/afe-products.json`, waar de
+  boodschappenlijst uit leest. versvoer wordt in `db/catalog.sql` op inactief gezet (idempotent,
+  dus ook op productie bij de eerstvolgende start).
+  In de praktijk levert AFE vooral complete mixen: van de 176 producten zijn er 146 compleet. Los
+  zijn er 10 Pure-worsten, 13 visdelen, 4 pens, 1 orgaanmix en 2 spiermixen; bot, karkas en
+  gemalen vlees bestaan er niet als los product en blijven dus uit DARF of de generieke lijst
+  komen. Complete mixen doen niet mee in de boodschappenlijst, want de wizard stelt bot, orgaan
+  en vitaminen zelf samen.
+  Een AFE-deel moet dezelfde smaak hebben als de regel. Zonder die eis kwam dezelfde orgaanmix
+  van 1 kg vier keer op de lijst (kip, rund, lam, eend) en telde zijn calcium vier keer mee.
+- Actions:
+  - `scripts/lib/afe-parse.mjs` (nieuw): categoriepagina's en productpagina's lezen met cheerio;
+    prijs zonder euroteken, analysedtabel als label/waarde, artikelnummer als slug, samenstelling
+    als tekst (AFE geeft geen percentages per orgaan), `partOf` met "Compleet/Combi/Menu" vóór
+    een deelwoord, "pens" vóór vis, en "Mix" niet als complete maaltijd.
+  - `scripts/catalog-scan.mjs`: bron `afe` met `crawlAfe` (robots.txt, paginering, dedupe op
+    artikelnummer, `--limit`), `deactivateMissing` als helper, en `writeAfeSnapshot` dat alleen
+    bij een volledige run schrijft.
+  - `db/catalog.sql`: bronrij `afe` ('animalfoodexpress.nl (KVV)'), versvoer-bron en -rijen op
+    inactief.
+  - `src/lib/afe.ts` (nieuw, vervangt `versvoer.ts`): kiezen per deel en dier, Pure als
+    smaakbasis, visproduct bij visvoorkeur, mineralen uit de analyse, grootste passende
+    verpakking.
+  - `src/lib/shopping.ts`: `fromAfe` in plaats van `fromVersvoer`; pens-, orgaan- en botregel
+    proberen eerst een AFE-deel van dezelfde smaak, daarna DARF, daarna de generieke lijst.
+  - README: Alaska-sectie vervangen door "KVV-producten (animalfoodexpress.nl)", bronnen,
+    commando's en projectstructuur bijgewerkt.
+  - Getest: crawl 239 pagina's in 248 s (239 gevonden, 6 nieuw, 6 gewijzigd, 0 fouten),
+    catalogus 424 actief (246 darf, 178 afe, versvoer inactief), 376 met calcium, 375 met
+    fosfor, 382 met energie. Snapshot 176 producten. Boodschappenlijsten voor hond en kat in
+    alle drie de stijlen: calcium binnen de band, geen dubbele producten, AFE levert de
+    Pure-worsten, de pens en de vis. `tsc --noEmit` en `npm run build` groen, zoeken op
+    "paard", "pens", "orgaan", "zalm" en "alaska" vindt de nieuwe producten.

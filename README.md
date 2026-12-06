@@ -41,8 +41,9 @@ npm start
   boodschappenlijst komen en hoe de grammen over de smaken worden verdeeld.
 - **Boodschappenlijst** — bij elk advies horen concrete producten per samenstellingsdeel, met
   winkeltype (supermarkt, slager, visboer of online). Waar mogelijk staat er een echt
-  DARF- of Alaska-product bij met gewicht, prijs en link; ontbreekt dat, dan valt de regel
-  terug op een generieke suggestie. Afvinkbaar op papier en printbaar met het advies mee.
+  product bij van animalfoodexpress.nl of DARF, met gewicht, prijs en link; ontbreekt dat, dan
+  valt de regel terug op een generieke suggestie. Afvinkbaar op papier en printbaar met het
+  advies mee.
 - **Eigen link** — elk advies wordt opgeslagen en is printbaar via `/advies/<id>`. Handig om
   mee te geven of later terug te zoeken.
 - **Account** — registreren met naam, e-mail en een optionele profielfoto. Daarna kun je je
@@ -107,9 +108,7 @@ per 1000 kcal, omgerekend naar g per 100 g voer bij ~30% droge stof.
 | kitten | vanaf 0,30 | vanaf 2,50 |
 
 De calcium/fosfor-verhouding hoort tussen 1:1 en 2:1 te liggen (bij groei tot 1,8:1). Het
-advies toont de cijfers naast de samenstelling, de boodschappenlijst toont ze per regel en de
-picklijst krijgt een `Ca`-kolom plus een tegel met het oordeel; de CSV-export bevat
-`calcium_pct`, `fosfor_pct`, `energie_kcal_per_100g` en een samenvatting onderaan.
+advies toont de cijfers naast de samenstelling en de boodschappenlijst toont ze per regel.
 
 De DARF-detailpagina's gebruiken per product andere labels voor dezelfde analyse ("Ruw eiwit",
 "Ruw Eiwit", "Ruwe as", "Vezels", "Ruwe celstof", "Energie Kcal / 100g", "Clacium"). Het
@@ -139,9 +138,9 @@ en viel de standaardmix van vier smaken weg. Nu geldt:
 
 ## DARF-producten
 
-De boodschappenlijst verwijst naar echte producten uit de DARF Versvoer-catalogus. Die
-catalogus wordt met een script ingelezen en als snapshot in `data/darf-products.json`
-bewaard; dezelfde producten staan in de tabel `shop_products`.
+De boodschappenlijst verwijst naar echte producten uit de KVV-catalogus van
+animalfoodexpress.nl en de DARF Versvoer-catalogus. Die catalogus wordt met een script ingelezen
+en als snapshot in `data/darf-products.json` bewaard.
 
 ```bash
 node scripts/import-darf.mjs              # 15 categoriepagina's, detailpagina's uit cache
@@ -161,52 +160,62 @@ de ingrediënten, samenstelling en analyse op. Op basis daarvan krijgt elk produ
 | `vet`, `onbekend` | Niet bruikbaar of niet meer leverbaar |
 
 `shoppingListFor` gebruikt een heel-dierproduct als smaakbasis voor de delen gemalen, karkas
-en spier. Pens, orgaan, bot en vis komen uit de losse delen. Zo blijft de berekende
-samenstelling leidend en worden er geen complete KVV-maaltijden als vervanging getoond. Als
-een product voor een smaak of deel ontbreekt, valt de regel terug op de generieke catalogus.
+en spier. Pens, orgaan, bot en vis komen uit de losse delen, eerst bij AFE en daarna bij DARF.
+Zo blijft de berekende samenstelling leidend en worden er geen complete KVV-maaltijden als
+vervanging getoond. Als een product voor een smaak of deel ontbreekt, valt de regel terug op de
+generieke catalogus.
 
 Prijzen en gewichten zijn een momentopname van darf.nl. De app toont ze als voorbeeld; de
 grammen uit het advies blijven de norm. De detailpagina's worden lokaal gecachet in
 `.data/darf-cache` (git-ignored) zodat opnieuw importeren snel gaat.
 
-## Alaska-producten
+## KVV-producten (animalfoodexpress.nl)
 
-Naast DARF gebruikt de boodschappenlijst de Alaska-lijn van versvoer.nl. Die producten staan
-als momentopname in `data/versvoer-products.json`; `src/lib/versvoer.ts` kiest ermee. De
-snapshot is op 25 november 2026 van de categorie- en detailpagina's gehaald: 21 producten,
-14 voor de hond en 7 voor de kat, en met de hand gecontroleerd. Dezelfde snapshot gaat als
-catalogusbron `versvoer` de productdatabase in
-(`npm run catalog:scan -- --source=versvoer --import-snapshot`), zodat de voercheck ze ook
-kan vinden.
+De boodschappenlijst verwijst naar echte producten. De grootste bron is animalfoodexpress.nl
+(AFE): die verkoopt de hele KVV-lijn, hond en kat, van alle merken in het assortiment. De
+scanner loopt twee categorieën langs — `/kvv/hond` (14 pagina's) en `/kvv/kat` (7) — en leest
+per product de analysedtabel: vocht, eiwit, vet, celstof, as, calcium, fosfor en energie, plus
+de samenstelling, het merk, het artikelnummer, de prijs en de voorraad. Het artikelnummer is
+het product-id en blijft gelijk als de URL verandert.
+
+Die gegevens gaan twee kanten op: als catalogusbron `afe` de productdatabase in (zodat de
+voercheck ze vindt) en als momentopname naar `data/afe-products.json`, waar `src/lib/afe.ts`
+de boodschappenlijst mee vult. De scanner schrijft die snapshot zelf aan het eind van een
+volledige run.
+
+AFE verving de Alaska-snapshot van versvoer.nl: dezelfde producten, per worst 0,70 tot 1,55
+euro goedkoper, en zeven producten meer (de 400-grams varianten en twee Complete-dozen). De
+bron `versvoer` staat nog in de database maar is op inactief gezet, zodat oude rijen de
+zoekresultaten niet vervuilen.
 
 | Deel | Betekenis |
 | --- | --- |
-| `heel` | Alaska Pure van één dier: spiervlees, bot en orgaan in één worst, plus groente |
-| `compleet` | Puppy Complete, Kitten Complete, de Complete-lijn en de combidozen |
-
-De Pure-lijn is juridisch aanvullend voer (geen toegevoegde vitaminen), net als ALRODA Puur.
-Daarom is het een smaakbasis (`heel`) en geen vervanging van de berekende samenstelling. De
-Complete-lijn, Puppy Complete en Kitten Complete doen niet mee: `puppyOnly` en `kittenOnly`
-houden ze buiten het advies, ook als het dier in die levensfase zit.
+| `heel` | Pure-lijn van één dier: spiervlees, bot en orgaan in één worst, aanvullend voer net als ALRODA Puur |
+| `pens`, `orgaan`, `bot`, `vis`, `spier`, `karkas`, `gemalen` | Losse delen, voor zover de winkel ze zo verkoopt |
+| `compleet` | Kant-en-klare KVV-maaltijd; doet niet mee in het advies |
 
 De selectie per regel is:
 
-1. een Alaska Pure-worst van dezelfde smaak en hetzelfde dier (hond krijgt geen kat-product
-   en andersom) voor gemalen, karkas en spier;
-2. anders het bestaande DARF-product;
+1. een AFE-product voor dat deel, bij voorkeur van dezelfde smaak en hetzelfde dier (hond
+   krijgt geen kat-product en andersom);
+2. anders het DARF-product;
 3. anders de generieke catalogus.
 
-De visregel pakt een Alaska-visworst als de bezoeker zalm of vis als voorkeur koos (Pure
-Salmon voor de hond, Pure Fish met zalm, haring en ansjovis voor de kat); zonder die voorkeur
-blijft de DARF-viskeuze staan. Pens, orgaan en bot komen altijd uit DARF of de generieke
-lijst, omdat Alaska die niet als los deel verkoopt. De grammen en percentages uit het advies
-veranderen hierdoor niet.
+Voor gemalen, karkas en spier is dat een Pure-worst van dezelfde smaak: de smaak klopt dan en
+de berekende samenstelling blijft leidend. De visregel pakt een visproduct van AFE als de
+bezoeker zalm of vis als voorkeur koos. Complete KVV-maaltijden doen niet mee, want de wizard
+stelt bot, orgaan en vitaminen zelf samen en een complete mix zou dat dubbel toevoegen.
 
-De analyse van elk Alaska-product (calcium, fosfor en energie per 100 g) gaat mee de
-boodschappenlijst in, net als bij DARF. Zo telt de calciumtoets met de waarde van het product
-dat daadwerkelijk op de lijst staat. Prijzen en gewichten zijn een momentopname van
-versvoer.nl; de lijst kiest de grootste verpakking die binnen de grammen past en anders de
-kleinste (800 g voor de hondenlijn, 250 g voor de kattenlijn).
+In de praktijk verkoopt AFE vooral complete mixen: van de 176 producten zijn er 146 compleet. Los
+levert de winkel de Pure-lijn (10), visdelen (13), pens (4), een orgaanmix (1) en twee
+spiermixen. Bot, karkas en gemalen vlees staan er niet als los product, dus die regels komen uit
+DARF of uit de generieke lijst. Een los deel van AFE moet dezelfde smaak hebben als de regel;
+zonder die eis zou de orgaanmix van kip ook voor rund, lam en eend op de lijst komen.
+
+De analyse van elk product (calcium, fosfor en energie per 100 g) gaat mee de boodschappenlijst
+in, net als bij DARF. Zo telt de calciumtoets met de waarde van het product dat daadwerkelijk op
+de lijst staat. De lijst kiest de grootste verpakking die binnen de grammen past en anders de
+kleinste.
 
 ## Voercheck en dieetdagboek
 
@@ -249,22 +258,22 @@ De catalogus is de productdatabase waar de app voedingswaarden uit haalt: welke 
 bestaan er, wat zit erin, en wat is de analyse. Hij wordt gevuld door een scanner die de bron
 bijhoudt en is de bron voor het zoekveld van de voercheck.
 
-**Bronnen.** `darf.nl` is de grote bron: de sitemap levert 246 productpagina's op, tegen de 130
-die de oude import via vijftien categoriepagina's ophaalde. `versvoer.nl` is de tweede bron: de
-21 Alaska-producten uit `data/versvoer-products.json`, ingelezen als snapshot. Versvoer heeft
-geen sitemap die we mogen volgen, dus die bron wordt niet gescand maar bijgewerkt door de
-snapshot opnieuw in te lezen. Dezelfde scanner kan later NEVO (RIVM) en USDA FoodData Central
-als dataset inlezen en Bo's eigen producten als handmatige bron; die bronnen staan al in
-`catalog_sources`.
+**Bronnen.** `darf.nl` en `animalfoodexpress.nl` zijn de bronnen die de scanner bijhoudt.
+Darf levert 246 productpagina's via de sitemap, tegen de 130 die de oude import via vijftien
+categoriepagina's ophaalde. AFE verkoopt de hele KVV-lijn en heeft geen sitemap die we mogen
+volgen; de scanner pagineert daarom de categorieën `/kvv/hond` en `/kvv/kat` (samen ongeveer
+240 producten). `versvoer.nl` was de vorige KVV-bron en staat op inactief. Dezelfde scanner kan
+later NEVO (RIVM) en USDA FoodData Central als dataset inlezen en Bo's eigen producten als
+handmatige bron; die bronnen staan al in `catalog_sources`.
 
 **Bijhouden.**
 
 ```bash
 npm run catalog:scan                     # hele darf-sitemap langs (≈10 min, 1,5 s per pagina)
+npm run catalog:scan -- --source=afe     # de KVV-categorieën van animalfoodexpress.nl
 npm run catalog:scan -- --limit 20       # eerste 20 (proefrun)
 npm run catalog:scan -- --only=<slug>    # één product opnieuw
 npm run catalog:scan -- --import-snapshot  # bestaande data/darf-products.json inlezen
-npm run catalog:scan -- --source=versvoer --import-snapshot  # Alaska-snapshot inlezen
 npm run catalog:scan -- --dry-run        # laten zien wat er zou gebeuren
 npm run catalog:stats                    # stand: aantallen en laatste run
 npm run catalog:pending                  # wijzigingen die op goedkeuring wachten
@@ -345,9 +354,9 @@ src/
   components/                wizard, formulieren, foto-upload, UI
   lib/
     advice.ts                dagrantsoen en menu-opbouw voor het advies
-    shopping.ts              boodschappenlijst per smaak, met DARF en fallback
+    shopping.ts              boodschappenlijst per smaak, met AFE, DARF en fallback
     darf.ts                  DARF-producten kiezen per samenstellingsdeel
-    versvoer.ts              Alaska-producten kiezen per samenstellingsdeel
+    afe.ts                   KVV-producten van animalfoodexpress.nl kiezen per deel
     catalog.ts               catalogus: schema, zoeken, statistieken, wachtende wijzigingen
     auth.ts                  wachtwoorden, sessies en cookie
     photo.ts                 uploadvalidatie en opslag als BLOB
@@ -355,13 +364,14 @@ src/
     globals.ts               constanten uit globals.py
     minerals.ts              calciumbanden, terugvalwaarden en de mineralenberekening
     csv.ts                   CSV-parser/exporter
-scripts/import-darf.mjs      DARF-catalogus scrapen naar JSON en shop_products
-scripts/catalog-scan.mjs     catalogus bijhouden (sitemap, wijzigingen, goedkeuring)
+scripts/import-darf.mjs      DARF-catalogus scrapen naar de JSON-snapshot
+scripts/catalog-scan.mjs     catalogus bijhouden (sitemap, categorieën, wijzigingen, goedkeuring)
 scripts/lib/darf-parse.mjs   DARF-pagina's lezen (cheerio) en producten afleiden
+scripts/lib/afe-parse.mjs    AFE-pagina's lezen (cheerio) en producten afleiden
 scripts/set-admin.mjs        account promoveren tot beheerder
 db/catalog.sql               opbouw van de catalogustabellen (app én scanner)
 data/darf-products.json      snapshot van de DARF-producten voor de app
-data/versvoer-products.json  snapshot van de Alaska-producten voor de app
+data/afe-products.json       snapshot van de KVV-producten voor de app
 oervoer/, gtk/               originele Python 2 / GTK-app (archief)
 data/                        DARF-snapshot en archiefbestanden
 oervoer-django/              originele Django-poging (archief)
@@ -373,10 +383,10 @@ De SQLite-database staat in `.data/oervoer.db` en is git-ignored. Verwijder het 
 opnieuw te beginnen; de volgende start zaait opnieuw.
 
 De tabellen zijn `orders`, `advices`, `users`, `pets`, `sessions`,
-`photos`, `shop_products`, `diet_items`, `diet_reports` en de catalogustabellen
+`photos`, `diet_items`, `diet_reports` en de catalogustabellen
 `catalog_sources`, `catalog_products`, `catalog_runs`, `catalog_changes` en `catalog_aliases`.
-De tabellen `products` en `picklists` van de oude voorraadfunctie staan in bestaande databases
-nog leeg rond; de code gebruikt ze niet meer. In `advices.likes` staan de gekozen smaken; `users.role` bepaalt
+De tabellen `products`, `picklists` en `shop_products` van de oude voorraadfunctie staan in
+bestaande databases nog leeg rond; de code gebruikt ze niet meer. In `advices.likes` staan de gekozen smaken; `users.role` bepaalt
 wie beheer mag openen. Een advies bewaart de volledige uitkomst en het dagboek bewaart per regel
 de voedingswaarden van dat moment, zodat printen en terugkijken altijd hetzelfde resultaat geven
 als de catalogus of de rekenregels daarna veranderen. Een advies van een ingelogde bezoeker verwijst naar het

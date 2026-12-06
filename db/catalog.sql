@@ -94,7 +94,15 @@ CREATE INDEX IF NOT EXISTS idx_catalog_aliases_alias ON catalog_aliases(alias);
 INSERT OR IGNORE INTO catalog_sources (source_key, name, base_url, kind, active, created_at)
 VALUES
   ('darf', 'darf.nl', 'https://darf.nl', 'web', 1, datetime('now')),
-  ('versvoer', 'versvoer.nl (Alaska)', 'https://www.versvoer.nl', 'web', 1, datetime('now')),
+  ('afe', 'animalfoodexpress.nl (KVV)', 'https://www.animalfoodexpress.nl', 'web', 1, datetime('now')),
   ('nevo', 'NEVO (RIVM)', '', 'dataset', 1, datetime('now')),
   ('usda', 'USDA FoodData Central', '', 'dataset', 1, datetime('now')),
   ('eigen', 'Eigen producten', '', 'handmatig', 1, datetime('now'));
+
+-- Sinds 2026-12-06 is animalfoodexpress.nl de KVV-bron en vervalt versvoer.nl:
+-- dezelfde Alaska-producten, maar met de hele KVV-lijn erbij. De oude rijen
+-- blijven staan (historie) en gaan op inactief, zodat tellingen en zoekresultaten
+-- niet dubbel lopen. Idempotent, dus elke keer dat de app de schema draait.
+UPDATE catalog_sources SET active = 0 WHERE source_key = 'versvoer';
+UPDATE catalog_products SET active = 0
+  WHERE source_id = (SELECT id FROM catalog_sources WHERE source_key = 'versvoer');
