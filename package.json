@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "admin": "node scripts/set-admin.mjs",
     "catalog:scan": "node scripts/catalog-scan.mjs",
+    "catalog:opff-download": "node scripts/fetch-opff.mjs",
     "catalog:stats": "node scripts/catalog-scan.mjs --stats",
     "catalog:pending": "node scripts/catalog-scan.mjs --list-pending"
   },

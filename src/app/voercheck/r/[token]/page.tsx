@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getDietReport } from "@/lib/db";
 import { formatMineral, mineralStatusLabel, type MineralReport } from "@/lib/minerals";
+import { FediafTable } from "@/components/fediaf-table";
+import type { VoercheckResult } from "@/lib/voercheck";
 
 export const metadata: Metadata = {
   title: "Voercheck",
@@ -28,7 +30,12 @@ export default async function VoercheckRapportPage({
   if (!report) notFound();
 
   const regels = (report.items as Regel[]) ?? [];
-  const totals = (report.totals as MineralReport) ?? null;
+  const opgeslagen = report.totals as Partial<VoercheckResult> & Record<string, unknown>;
+  const check: VoercheckResult | null =
+    opgeslagen && opgeslagen.totals && opgeslagen.report && opgeslagen.fediaf
+      ? (opgeslagen as VoercheckResult)
+      : null;
+  const totals = check ? check.report : ((report.totals as MineralReport) ?? null);
   const som = regels.reduce(
     (acc, regel) => ({
       grams: acc.grams + regel.grams,
@@ -97,16 +104,24 @@ export default async function VoercheckRapportPage({
 
       <section className="grid gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-line bg-mist/40 p-4">
-          <p className="eyebrow mb-1">Calcium per 100 g</p>
+          <p className="eyebrow mb-1">Calcium per 100 g ds</p>
           <p className="text-lg font-medium">
-            {som.grams > 0 ? `${formatMineral((som.calcium / som.grams) * 100)} g` : "—"}
+            {check
+              ? check.totals.calciumPer100gDm === null
+                ? "—"
+                : `${formatMineral(check.totals.calciumPer100gDm)} g`
+              : som.grams > 0
+                ? `${formatMineral((som.calcium / som.grams) * 100)} g`
+                : "—"}
           </p>
           {totals ? <p className="mt-1 text-xs text-muted">{mineralStatusLabel(totals.status)}</p> : null}
         </div>
         <div className="rounded-xl border border-line bg-mist/40 p-4">
           <p className="eyebrow mb-1">Ca : P</p>
           <p className="text-lg font-medium">
-            {som.fosfor > 0 ? `1 : ${(som.fosfor / som.calcium).toFixed(2)}` : "—"}
+            {som.fosfor > 0 && som.calcium > 0
+              ? `${formatMineral(som.calcium / som.fosfor)} : 1`
+              : "—"}
           </p>
         </div>
         <div className="rounded-xl border border-line bg-mist/40 p-4">
@@ -116,6 +131,7 @@ export default async function VoercheckRapportPage({
       </section>
 
       {totals ? <p className="text-sm text-muted">{totals.message}</p> : null}
+      {check ? <FediafTable report={check.fediaf} /> : null}
 
       <p className="text-xs text-muted">
         Deze check is een berekening, geen diagnose. Overleg met je dierenarts als je twijfelt of je

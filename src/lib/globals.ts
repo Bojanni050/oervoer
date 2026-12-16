@@ -78,13 +78,14 @@ export const KARKAS_DICT: Record<"KAT" | "HOND", string[]> = {
   HOND: KARKASSEN,
 };
 
-export const PACKAGE_KINDS = ["100", "PLUS", "COMBI"] as const;
+export const PACKAGE_KINDS = ["100", "PLUS", "COMBI", "GEMENGD"] as const;
 export type PackageKind = (typeof PACKAGE_KINDS)[number];
 
 export const PACKAGE_LABELS: Record<PackageKind, string> = {
   "100": "100% OerVoer",
   PLUS: "Gemalen Plus",
   COMBI: "Combinatie",
+  GEMENGD: "Gemengd brok en vlees",
 };
 
 export const PORTIES = ["beide", "kleine porties", "grote porties"] as const;

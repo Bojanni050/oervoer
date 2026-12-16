@@ -53,9 +53,16 @@ export const ADVICE_STYLES: Record<PackageKind, { label: string; tagline: string
       "De helft meer gemalen, de helft meer karkas. Zo wisselt je dier tussen zacht en stevig voer.",
     bestFor: "Dieren die moeten wennen aan karkas of graag afwisseling hebben.",
   },
+  GEMENGD: {
+    label: "Gemengd brok en vlees",
+    tagline: "Brok + rauw",
+    description:
+      "De helft van de energie komt uit DARF Vol brok, de andere helft uit een compleet rauw menu. Geef brok en rauw in aparte maaltijden.",
+    bestFor: "Baasjes die het gemak van brok met vers vlees willen combineren.",
+  },
 };
 
-export const STYLE_ORDER: PackageKind[] = ["PLUS", "100", "COMBI"];
+export const STYLE_ORDER: PackageKind[] = ["PLUS", "100", "COMBI", "GEMENGD"];
 
 export interface AdviceInput {
   animal?: string;
@@ -76,6 +83,32 @@ export interface CompositionPart {
   grams: number;
 }
 
+export interface MixedBrok {
+  slug: string;
+  name: string;
+  url: string;
+  weightG: number;
+  priceCents: number;
+  /** kcal per 100 g brok */
+  energie: number;
+  /** g calcium per 100 g brok */
+  calcium: number;
+  /** g fosfor per 100 g brok */
+  fosfor: number;
+  /** g vocht per 100 g brok */
+  vocht: number;
+}
+
+export interface MixedAdvice {
+  /** g rauw menu per dag */
+  rawGrams: number;
+  /** g brok per dag */
+  brokGrams: number;
+  /** Totale brok voor de dagen dat het rauwe pakket meegaat. */
+  brokTotalGrams: number;
+  brok: MixedBrok;
+}
+
 export interface AdviceResult {
   dailyGrams: number;
   mealGrams: number;
@@ -84,6 +117,8 @@ export interface AdviceResult {
   composition: CompositionPart[];
   notes: string[];
   warnings: string[];
+  /** Alleen bij de stijl GEMENGD: verdeling rauw/brok en gekozen brokproduct. */
+  mixed?: MixedAdvice;
 }
 
 const PART_LABELS: Record<string, string> = {
@@ -132,11 +167,103 @@ function emptyFractions(): Fractions {
   }, {});
 }
 
+type RawKind = "PLUS" | "100" | "COMBI";
+
+/**
+ * Brok voor de gemengde stijl. Alleen DARF Vol: dat is de brok die ook in de
+ * catalogus en de voercheck staat. De voedingswaarden komen uit dezelfde
+ * DARF-analyse (per 100 g product); de verpakkingen en prijzen zijn de
+ * actuele 4/14/19 kg-pakken.
+ */
+const MIXED_BROK_BASE: Record<
+  "HOND" | "HOND_PUP" | "KAT" | "KAT_PUP",
+  {
+    slug: string;
+    name: string;
+    energie: number;
+    calcium: number;
+    fosfor: number;
+    vocht: number;
+    packs: Array<{ weightG: number; priceCents: number; url: string }>;
+  }
+> = {
+  HOND: {
+    slug: "darf-vol-regular",
+    name: "DARF Vol Regular",
+    energie: 395,
+    calcium: 1.32,
+    fosfor: 0.8,
+    vocht: 4,
+    packs: [
+      { weightG: 4000, priceCents: 1996, url: "https://darf.nl/product/darf-vol-regular-4-kg" },
+      { weightG: 19000, priceCents: 6950, url: "https://darf.nl/product/darf-vol-regular-19-kg" },
+    ],
+  },
+  HOND_PUP: {
+    slug: "darf-vol-pup",
+    name: "DARF Vol Pup",
+    energie: 462,
+    calcium: 1,
+    fosfor: 0.62,
+    vocht: 5,
+    packs: [
+      { weightG: 4000, priceCents: 3206, url: "https://darf.nl/product/darf-vol-pup-4-kg" },
+      { weightG: 14000, priceCents: 7490, url: "https://darf.nl/product/darf-vol-pup-14-kg" },
+    ],
+  },
+  KAT: {
+    slug: "darf-vol-kat",
+    name: "DARF Vol Kat",
+    energie: 409,
+    calcium: 1.35,
+    fosfor: 0.95,
+    vocht: 5,
+    packs: [{ weightG: 4000, priceCents: 4296, url: "https://darf.nl/product/darf-vol-kat-4-kg" }],
+  },
+  KAT_PUP: {
+    slug: "darf-vol-kat",
+    name: "DARF Vol Kat",
+    energie: 409,
+    calcium: 1.35,
+    fosfor: 0.95,
+    vocht: 5,
+    packs: [{ weightG: 4000, priceCents: 4296, url: "https://darf.nl/product/darf-vol-kat-4-kg" }],
+  },
+};
+
+function mixedBrokFor(ras: Dier, pup: boolean, neededGrams: number): MixedBrok {
+  const key = ras === "KAT" ? (pup ? "KAT_PUP" : "KAT") : pup ? "HOND_PUP" : "HOND";
+  const base = MIXED_BROK_BASE[key];
+  const packs = [...base.packs].sort((a, b) => a.weightG - b.weightG);
+  const pack = packs.find((entry) => entry.weightG >= neededGrams) ?? packs[packs.length - 1];
+  return {
+    slug: base.slug,
+    name: base.name,
+    url: pack.url,
+    weightG: pack.weightG,
+    priceCents: pack.priceCents,
+    energie: base.energie,
+    calcium: base.calcium,
+    fosfor: base.fosfor,
+    vocht: base.vocht,
+  };
+}
+
+function rawKcalPer100g(composition: CompositionPart[]): number {
+  const total = composition.reduce((sum, part) => sum + part.percent, 0);
+  if (total <= 0) return 150;
+  const weighted = composition.reduce(
+    (sum, part) => sum + part.percent * (partMinerals(part.key).energie ?? 0),
+    0,
+  );
+  return weighted > 0 ? weighted / total : 150;
+}
+
 /**
  * Recept van het 100%-menu. De percentages worden na elkaar over de
  * resterende ruimte verdeeld, precies zoals in de oorspronkelijke generator.
  */
-const CARCASS_SHARE: Record<PackageKind, number> = {
+const CARCASS_SHARE: Record<RawKind, number> = {
   PLUS: 0,
   "100": 0.3,
   COMBI: 0.15,
@@ -146,7 +273,7 @@ const CARCASS_SHARE: Record<PackageKind, number> = {
 // botcorrectie zodat het bot in de karkas niet opnieuw als los bot verschijnt.
 const CARCASS_BONE_RATIO = 0.45;
 
-function recipeFor(kind: PackageKind, options: { pens: boolean; vis: boolean }): Fractions {
+function recipeFor(kind: RawKind, options: { pens: boolean; vis: boolean }): Fractions {
   const parts = emptyFractions();
   const vis = options.vis ? 0.15 : 0;
   const pens = options.pens ? 0.075 : 0;
@@ -173,7 +300,8 @@ export function compositionFor(input: AdviceInput): CompositionPart[] {
     vis: !avoidVis,
   };
 
-  const parts = recipeFor(input.kind, options);
+  const rawKind: RawKind = input.kind === "GEMENGD" ? "COMBI" : input.kind;
+  const parts = recipeFor(rawKind, options);
 
   const packageGrams = input.packageKg * 1000;
   const composition = PART_ORDER.map((key) => {
@@ -201,21 +329,46 @@ export function buildAdvice(input: AdviceInput): AdviceResult {
   if (!(input.weight >= 0.5 && input.weight <= 90)) {
     throw new Error("Vul een gewicht tussen 0,5 en 90 kg in.");
   }
-  if (!["100", "PLUS", "COMBI"].includes(input.kind)) {
+  if (!["100", "PLUS", "COMBI", "GEMENGD"].includes(input.kind)) {
     throw new Error("Kies een pakketstijl.");
   }
   if (!(PACKAGE_SIZES as readonly number[]).includes(input.packageKg)) {
     throw new Error("Kies een pakketgrootte van 5, 10, 15 of 20 kg.");
   }
 
-  const dailyGrams = dailyGramsFor(input.ras, input.weight);
+  const baseDailyGrams = dailyGramsFor(input.ras, input.weight);
   const mealsPerDay = mealsPerDayFor(input.pup);
-  const days = daysForPackage(input.ras, input.weight, input.packageKg);
-  const dailyRounded = Math.round(dailyGrams);
-  const mealRounded = Math.round(dailyGrams / mealsPerDay);
-
+  const composition = compositionFor(input);
   const notes: string[] = [];
   const warnings: string[] = [];
+
+  let dailyGrams = baseDailyGrams;
+  let days = daysForPackage(input.ras, input.weight, input.packageKg);
+  let mixed: MixedAdvice | undefined;
+
+  if (input.kind === "GEMENGD") {
+    const rawKcal = rawKcalPer100g(composition);
+    const dailyEnergy = (baseDailyGrams * rawKcal) / 100;
+    const rawGrams = Math.round((dailyEnergy * 0.5) / (rawKcal / 100));
+    const brokKey = input.ras === "KAT" ? (input.pup ? "KAT_PUP" : "KAT") : input.pup ? "HOND_PUP" : "HOND";
+    const brokBase = MIXED_BROK_BASE[brokKey];
+    const brokGrams = Math.round((dailyEnergy * 0.5) / (brokBase.energie / 100));
+    dailyGrams = rawGrams + brokGrams;
+    days = rawGrams > 0 ? Math.round((input.packageKg * 1000) / rawGrams) : 0;
+    const brokTotalGrams = brokGrams * days;
+    mixed = {
+      rawGrams,
+      brokGrams,
+      brokTotalGrams,
+      brok: mixedBrokFor(input.ras, input.pup, brokTotalGrams),
+    };
+    notes.push(
+      `${mixed.rawGrams} g rauw menu en ${mixed.brokGrams} g ${mixed.brok.name} per dag (50/50 op energie). Geef brok en rauw vlees in aparte maaltijden.`,
+    );
+  }
+
+  const dailyRounded = Math.round(dailyGrams);
+  const mealRounded = Math.round(dailyGrams / mealsPerDay);
 
   if (input.donts.map((value) => value.toUpperCase()).includes("PENS")) {
     notes.push(
@@ -243,9 +396,10 @@ export function buildAdvice(input: AdviceInput): AdviceResult {
     mealGrams: mealRounded,
     mealsPerDay,
     days,
-    composition: compositionFor(input),
+    composition,
     notes,
     warnings,
+    ...(mixed ? { mixed } : {}),
   };
 }
 
@@ -279,8 +433,67 @@ export function adviceMinerals(
   ras: Dier,
   pup: boolean,
   dailyGrams: number,
+  mixed?: MixedAdvice | null,
 ): AdviceMinerals {
   const band = bandFor(ras, pup);
+
+  if (mixed) {
+    // Gemengd: de helft van de energie is rauw, de helft brok. Toets daarom
+    // op droge stof en reken de rauwe delen om naar de dagelijkse grammen.
+    const rawItems = composition.map((part) => ({
+      grams: (part.percent / 100) * mixed.rawGrams,
+      minerals: partMinerals(part.key),
+      drogeStof: 30,
+    }));
+    const brokItem = {
+      grams: mixed.brokGrams,
+      minerals: {
+        calcium: mixed.brok.calcium,
+        fosfor: mixed.brok.fosfor,
+        energie: mixed.brok.energie,
+      },
+      drogeStof: 100 - mixed.brok.vocht,
+    };
+    const items = [...rawItems, brokItem];
+    const report = summariseMinerals(items, band, { basis: "drogeStof" });
+    const parts: AdviceMineralPart[] = [
+      ...composition.map((part) => {
+        const minerals = partMinerals(part.key);
+        const grams = (part.percent / 100) * mixed.rawGrams;
+        return {
+          key: part.key,
+          label: part.label,
+          grams: Math.round(grams),
+          calcium: minerals.calcium,
+          calciumG:
+            minerals.calcium === null
+              ? 0
+              : Math.round(((grams * minerals.calcium) / 100) * 100) / 100,
+        };
+      }),
+      {
+        key: "brok",
+        label: `Brok (${mixed.brok.name})`,
+        grams: mixed.brokGrams,
+        calcium: mixed.brok.calcium,
+        calciumG: Math.round(((mixed.brokGrams * mixed.brok.calcium) / 100) * 100) / 100,
+      },
+    ];
+    const dailyCalciumG = items.reduce(
+      (sum, item) =>
+        item.minerals.calcium === null ? sum : sum + (item.grams * item.minerals.calcium) / 100,
+      0,
+    );
+    return {
+      report,
+      parts,
+      band,
+      rangeMin: band.calciumMinDm,
+      rangeMax: band.calciumMaxDm,
+      dailyCalciumG: Math.round(dailyCalciumG * 100) / 100,
+    };
+  }
+
   const items = composition.map((part) => ({
     grams: part.grams,
     minerals: partMinerals(part.key),

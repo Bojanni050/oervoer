@@ -74,10 +74,18 @@ De menu-opbouw volgt de originele generator, maar rekent karkas als een deel met
 | `Gemalen Plus` | Meer gemalen | 15% vis, 7,5% pens (alleen hond), 7,5% orgaan, 15% los bot, rest gemalen vlees |
 | `100% OerVoer` | Meer karkas | 15% vis, 7,5% pens (alleen hond), 30% karkas, 7,5% orgaan, 1,5% los bot, rest spiervlees |
 | `Combinatie` | Van beide wat | 15% vis, 7,5% pens (alleen hond), 15% karkas, 7,5% orgaan, 8,2% los bot, rest gemalen vlees |
+| `Gemengd` | Gemengd brok en vlees | 50% van de energie uit DARF Vol brok (Regular/Kat/Pup), 50% uit het `Combinatie`-menu |
 
 Karkas is geen puur vleesdeel: 45% ervan telt als bot. Daarom zakt het losse bot zodra er
 karkas in het menu zit, zodat elke stijl op 15% bot uitkomt — bij `100%` zit dat bot vooral in
 het karkas, bij `Gemalen Plus` ligt het los. Pens en orgaan samen zijn ook 15%.
+
+Bij `Gemengd` is het dagrantsoen niet zomaar half-half op gewicht: de helft van de **energie**
+komt uit brok en de helft uit het rauwe menu. De grammen worden daarom omgerekend met de
+kcal-waarden (brok ~395–462 kcal/100 g, rauw menu ~170 kcal/100 g); de getoonde
+pakketgrootte en het aantal dagen gelden voor het rauwe pakket, de brok wordt voor dezelfde
+periode meegerekend. Het advies en de boodschappenlijst tonen de brok apart, met de opmerking
+om brok en rauw in aparte maaltijden te geven.
 
 Bij het advies worden vis en pens overgeslagen als de bezoeker die uitsluit; de ruimte gaat
 naar de overige onderdelen (zonder pens naar orgaan en spiervlees of gemalen vlees). Katten
@@ -86,10 +94,12 @@ daarvan afgeleid, zodat de samenstelling altijd optelt tot 100%.
 
 ### Calcium en fosfor
 
-Bij elk advies en elke voercheck wordt het calcium- en fosforgehalte berekend. Dat gebeurt per
-100 g voer, want botpercentage is daar geen maat voor: in de DARF-catalogus bevat kipnek 0,39%
-calcium en lamsbot 0,13%, en karkassen lopen op tot 1,30%. Een menu met veel lam- of rundbot
-kan dus evenveel "bot" hebben als een menu met gevogeltebot en toch te weinig calcium leveren.
+Bij elk advies en elke voercheck wordt het calcium- en fosforgehalte berekend. Bij het advies
+gebeurt dat per 100 g voer; de voercheck toetst op **droge stof** (g per 100 g DS), omdat daar
+zowel rauw voer (~30% DS) als brok (~90% DS) in voorkomt. Botpercentage is geen maat voor
+calcium: in de DARF-catalogus bevat kipnek 0,39% calcium en lamsbot 0,13%, en karkassen lopen op
+tot 1,30%. Een menu met veel lam- of rundbot kan dus evenveel "bot" hebben als een menu met
+gevogeltebot en toch te weinig calcium leveren.
 
 | bron | waar |
 | --- | --- |
@@ -98,7 +108,10 @@ kan dus evenveel "bot" hebben als een menu met gevogeltebot en toch te weinig ca
 | ontbreekt een waarde | terugval per vleestype in `src/lib/minerals.ts` |
 
 De uitkomst wordt getoetst aan de band van FEDIAF (2025): calcium in g per 100 g droge stof en
-per 1000 kcal, omgerekend naar g per 100 g voer bij ~30% droge stof.
+per 1000 kcal. Het advies rekent de DS-band om naar g per 100 g voer bij ~30% droge stof; de
+voercheck gebruikt de vochtwaarde per product en anders voor rauw voer dezelfde 30%-aanname.
+Heeft brok geen vochtwaarde, dan blijft het calciumoordeel "onbekend" in plaats van een
+schatting.
 
 | dier | calcium per 100 g voer | calcium per 1000 kcal |
 | --- | --- | --- |
@@ -217,6 +230,35 @@ in, net als bij DARF. Zo telt de calciumtoets met de waarde van het product dat 
 de lijst staat. De lijst kiest de grootste verpakking die binnen de grammen past en anders de
 kleinste.
 
+## KVV-producten (kvvwebwinkel.nl)
+
+animalfoodexpress.nl is niet de enige KVV-winkel. kvvwebwinkel.nl verkoopt vers vlees voor hond
+en kat van 21 merken (Bandit, Runner, Tammenga, Carnibest, Nutriment, Alaska, Kivo, Farm Food,
+Raw4Dogs, KB-Raw, Daily Meat, Darf, Energique, …) plus houdbaar vlees. Die site staat achter een
+Cloudflare-challenge, dus een gewone HTTP-request van de scanner komt er niet door: de crawl
+draait in een echte browser.
+
+`scripts/.kvvw-crawl.js` loopt de 24 categoriepagina's langs en daarna elke productpagina, met
+30 seconden tussen de requests (de crawl-delay die robots.txt vraagt) en bewaart per product de
+analyse, de samenstelling, de prijs en de JSON-LD. Elke 10 producten downloadt de pagina een
+chunk met de ruwe gegevens; de chunks landen in `.data/kvvw/` (git-ignored). Een crawl over
+ongeveer 285 producten duurt daardoor meer dan twee uur. De crawl is herstartbaar: wat al klaar
+is staat in `localStorage` en wordt overgeslagen.
+
+Na een crawl leest de scanner de chunks in:
+
+```bash
+npm run catalog:scan -- --source=kvvw --import-chunks              # ruwe chunks invoeren
+npm run catalog:scan -- --source=kvvw --import-chunks --complete   # + afschrijven en snapshot
+```
+
+Zonder `--complete` worden alleen nieuwe en gewijzigde producten bijgewerkt; met `--complete`
+worden gemiste producten afgeschreven en wordt `data/kvvw-products.json` opnieuw geschreven.
+Die vlag mag pas als de crawl helemaal klaar is, anders valt een half ingelezen assortiment uit
+de boodschappenlijst. `src/lib/kvvw.ts` leest die snapshot, net zoals `src/lib/afe.ts` die van
+AFE leest. Houdbaar vlees komt wel in de catalogus maar niet in de boodschappenlijst, want dat
+zijn geen verse delen.
+
 ## Voercheck en dieetdagboek
 
 Naast het advies ("wat heeft je dier nodig") is er de voercheck: het baasje voert in wat het dier
@@ -224,10 +266,17 @@ op dit moment eet en de app telt op wat daarvan binnenkomt. Te vinden als tab bo
 de homepage (`/?tab=voercheck`).
 
 - **Invoer** — zoeken in de catalogus (`/api/catalog/search`), grammen invullen, regels toevoegen.
+  Rauw voer en brok (o.a. DARF Vol) kunnen door elkaar; brok staat als `part = brok` in de
+  catalogus en krijgt de zoekaliassen `brok`, `brokken`, `brokvoer` en `droogvoer`.
   Per regel staat de herkomst: `catalogus`, `USDA` of `eigen opgave`.
-- **Uitkomst** — totaal gram, calcium en fosfor per 100 g voer, Ca:P, energie, eiwit en vet, en het
-  oordeel tegen de band van dat dier. Dezelfde rekenkern als het advies (`src/lib/minerals.ts`),
-  dus geen tweede waarheid over calcium.
+- **Uitkomst** — totaal gram, droge stof, calcium en fosfor per 100 g droge stof, Ca:P, energie,
+  eiwit en vet, en het oordeel tegen de band van dat dier. Dezelfde rekenkern als het advies
+  (`src/lib/minerals.ts`), dus geen tweede waarheid over calcium.
+- **Volledige FEDIAF-toets** — `src/lib/fediaf.ts` bevat de FEDIAF 2025-tabellen (hond/kat,
+  volwassen/pup) per 100 g DS: eiwit, vet, aminozuren, vetzuren, mineralen en vitaminen. De
+  voercheck toetst elk nutriënt dat voor alle regels bekend is en zet de rest expliciet op
+  `onbekend`; ontbrekend telt nooit als nul en een product wordt nooit als "compleet" aangenomen.
+  Bij aanwezigheid van brok gelden de droge-voedingminima voor seleen en taurine.
 - **Bewaren** — per dier en per dag in `diet_items`, met de waarden van dat moment (een latere
   cataloguswijziging verandert het verleden niet). Het dagboek staat onder de check.
 - **Delen** — een momentopname met een eigen, niet te raden link (`/voercheck/r/<token>`, tabel
@@ -258,19 +307,31 @@ De catalogus is de productdatabase waar de app voedingswaarden uit haalt: welke 
 bestaan er, wat zit erin, en wat is de analyse. Hij wordt gevuld door een scanner die de bron
 bijhoudt en is de bron voor het zoekveld van de voercheck.
 
-**Bronnen.** `darf.nl` en `animalfoodexpress.nl` zijn de bronnen die de scanner bijhoudt.
-Darf levert 246 productpagina's via de sitemap, tegen de 130 die de oude import via vijftien
-categoriepagina's ophaalde. AFE verkoopt de hele KVV-lijn en heeft geen sitemap die we mogen
-volgen; de scanner pagineert daarom de categorieën `/kvv/hond` en `/kvv/kat` (samen ongeveer
-240 producten). `versvoer.nl` was de vorige KVV-bron en staat op inactief. Dezelfde scanner kan
-later NEVO (RIVM) en USDA FoodData Central als dataset inlezen en Bo's eigen producten als
-handmatige bron; die bronnen staan al in `catalog_sources`.
+**Bronnen.** `darf.nl`, `animalfoodexpress.nl`, `kvvwebwinkel.nl`, `jumbo.com` en
+`Open Pet Food Facts` zijn de bronnen die de scanner bijhoudt. Darf levert 246 productpagina's
+via de sitemap, tegen de 130 die de oude import via vijftien categoriepagina's ophaalde. AFE
+verkoopt de hele KVV-lijn en heeft geen sitemap die we mogen volgen; de scanner pagineert
+daarom de categorieën `/kvv/hond` en `/kvv/kat` (samen ongeveer 240 producten).
+kvvwebwinkel.nl staat achter Cloudflare en wordt daarom via een browsercrawl binnengehaald (zie
+KVV-producten hierboven). `versvoer.nl` was de vorige KVV-bron en staat op inactief.
+
+Jumbo levert 90 droogvoerproducten via de categorieën `droogvoer-hond` en `droogvoer-kat`
+(gepagineerd met `?offSet=24`); alleen analytische bestanddelen gaan mee, toegevoegde vitaminen
+zijn geen totaalgehalte en blijven eruit. Open Pet Food Facts (ODbL) wordt ingelezen uit de
+nachtelijke JSONL-export; alleen Nederlandse droogvoerproducten voor hond/kat komen erin. OPFF
+is vrijwilligersdata: ontbrekende analyses blijven leeg en tellen in de voercheck als onbekend.
+Dezelfde scanner kan later NEVO (RIVM) en USDA FoodData Central als dataset inlezen en Bo's
+eigen producten als handmatige bron; die bronnen staan al in `catalog_sources`.
 
 **Bijhouden.**
 
 ```bash
 npm run catalog:scan                     # hele darf-sitemap langs (≈10 min, 1,5 s per pagina)
 npm run catalog:scan -- --source=afe     # de KVV-categorieën van animalfoodexpress.nl
+npm run catalog:scan -- --source=kvvw --import-chunks  # chunks van kvvwebwinkel.nl invoeren
+npm run catalog:scan -- --source=jumbo   # droogvoer hond/kat bij jumbo.com (≈90 producten)
+npm run catalog:opff-download            # OPFF-export ophalen naar .data/opff-products.jsonl.gz
+npm run catalog:scan -- --source=opff --file=.data/opff-products.jsonl.gz
 npm run catalog:scan -- --limit 20       # eerste 20 (proefrun)
 npm run catalog:scan -- --only=<slug>    # één product opnieuw
 npm run catalog:scan -- --import-snapshot  # bestaande data/darf-products.json inlezen
@@ -308,13 +369,29 @@ De units hieronder staan ook echt zo op de server:
 # /etc/systemd/system/oervoer-catalog.service
 [Unit]
 Description=OerVoer catalogus bijwerken
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 Type=oneshot
 User=espenvdh
+Group=psacln
 WorkingDirectory=/var/www/vhosts/studiovanderheide.nl/oer.studiovanderheide.nl/app
+Environment=HOME=/var/www/vhosts/studiovanderheide.nl
+Environment=NODE_ENV=production
+Environment=NEXT_TELEMETRY_DISABLED=1
 Environment=PATH=/opt/plesk/node/22/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/opt/plesk/node/22/bin/node scripts/catalog-scan.mjs --quiet
+# Ook de generieke ingrediënten (USDA) bijwerken.
+ExecStart=/opt/plesk/node/22/bin/node scripts/catalog-scan.mjs --source=usda --quiet
+# AFE-crawl: de KVV-producten van animalfoodexpress.nl.
+ExecStart=/opt/plesk/node/22/bin/node scripts/catalog-scan.mjs --source=afe --quiet
+# Jumbo droogvoer en Open Pet Food Facts (eerst de export verversen).
+ExecStart=/opt/plesk/node/22/bin/node scripts/catalog-scan.mjs --source=jumbo --quiet
+ExecStart=/opt/plesk/node/22/bin/node scripts/fetch-opff.mjs --quiet
+ExecStart=/opt/plesk/node/22/bin/node scripts/catalog-scan.mjs --source=opff --quiet
+Nice=10
+IOSchedulingClass=idle
 
 # /etc/systemd/system/oervoer-catalog.timer
 [Unit]
@@ -324,10 +401,15 @@ Description=Wekelijks de OerVoer-catalogus bijwerken
 OnCalendar=Sun 03:30
 Persistent=true
 RandomizedDelaySec=1800
+Unit=oervoer-catalog.service
 
 [Install]
 WantedBy=timers.target
 ```
+
+De timer draait dus wekelijks achter elkaar: DARF, USDA, AFE, Jumbo, OPFF-export
+verversen en OPFF inlezen. De OPFF-export is ongeveer 20 MB en wordt atomair vervangen;
+mislukt de download, dan blijft de vorige export staan en gaat de run daarmee verder.
 
 ## Projectstructuur
 
@@ -351,27 +433,38 @@ src/
     actions.ts               server actions (advies, order)
     voercheck-actions.ts     server actions (dagboek, deel-link)
     account-actions.ts       server actions (registreren, inloggen, dieren, profiel)
-  components/                wizard, formulieren, foto-upload, UI
+  components/                wizard, voercheck, fediaf-tabel, formulieren, foto-upload, UI
   lib/
     advice.ts                dagrantsoen en menu-opbouw voor het advies
     shopping.ts              boodschappenlijst per smaak, met AFE, DARF en fallback
     darf.ts                  DARF-producten kiezen per samenstellingsdeel
     afe.ts                   KVV-producten van animalfoodexpress.nl kiezen per deel
+    kvvw.ts                  KVV-producten van kvvwebwinkel.nl kiezen per deel
+    kvv-source.ts            gedeelde KVV-selectie (verpakking, deel, smaak, mineralen)
     catalog.ts               catalogus: schema, zoeken, statistieken, wachtende wijzigingen
     auth.ts                  wachtwoorden, sessies en cookie
     photo.ts                 uploadvalidatie en opslag als BLOB
     db.ts                    SQLite-schema, queries en seeding
     globals.ts               constanten uit globals.py
     minerals.ts              calciumbanden, terugvalwaarden en de mineralenberekening
+    fediaf.ts                FEDIAF 2025-nutriënten en -normen per 100 g droge stof
+    voercheck.ts             voercheck: droge stof, mineralen en volledige FEDIAF-toets
     csv.ts                   CSV-parser/exporter
 scripts/import-darf.mjs      DARF-catalogus scrapen naar de JSON-snapshot
 scripts/catalog-scan.mjs     catalogus bijhouden (sitemap, categorieën, wijzigingen, goedkeuring)
+scripts/fetch-opff.mjs       Open Pet Food Facts-export atomair downloaden
 scripts/lib/darf-parse.mjs   DARF-pagina's lezen (cheerio) en producten afleiden
 scripts/lib/afe-parse.mjs    AFE-pagina's lezen (cheerio) en producten afleiden
+scripts/lib/kvvw-parse.mjs   kvvwebwinkel-chunks lezen en producten afleiden
+scripts/lib/jumbo-parse.mjs  Jumbo-droogvoerpagina's lezen (voedingswaardentabel)
+scripts/lib/opff-parse.mjs   Open Pet Food Facts-export lezen en filteren
+scripts/.kvvw-crawl.js       browsercrawl van kvvwebwinkel.nl (30 s per request)
+scripts/.kvvw-send.sh        de crawl naar de browser sturen (base64-stukjes)
 scripts/set-admin.mjs        account promoveren tot beheerder
 db/catalog.sql               opbouw van de catalogustabellen (app én scanner)
 data/darf-products.json      snapshot van de DARF-producten voor de app
 data/afe-products.json       snapshot van de KVV-producten voor de app
+data/kvvw-products.json      snapshot van de kvvwebwinkel-producten voor de app
 oervoer/, gtk/               originele Python 2 / GTK-app (archief)
 data/                        DARF-snapshot en archiefbestanden
 oervoer-django/              originele Django-poging (archief)

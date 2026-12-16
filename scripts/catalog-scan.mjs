@@ -24,6 +24,11 @@
  *   node scripts/catalog-scan.mjs --source=afe        # KVV bij animalfoodexpress.nl
  *   node scripts/catalog-scan.mjs --source=afe --import-snapshot
  *                                                     # snapshot inlezen, niet crawlen
+ *   node scripts/catalog-scan.mjs --source=kvvw --import-chunks
+ *                                                     # chunks van de browser-crawl inlezen
+ *   node scripts/catalog-scan.mjs --source=jumbo      # droogvoer hond/kat bij jumbo.com
+ *   node scripts/catalog-scan.mjs --source=opff --file=.data/opff-products.jsonl.gz
+ *                                                     # Open Pet Food Facts-export inlezen
  *   node scripts/catalog-scan.mjs --dry-run           # niets schrijven
  *   node scripts/catalog-scan.mjs --list-pending      # wachtende wijzigingen
  *   node scripts/catalog-scan.mjs --approve 12        # wijziging overnemen
@@ -32,7 +37,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import readline from "node:readline";
+import zlib from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
+import * as cheerio from "cheerio";
 import {
   DARF_BASE,
   HEADERS,
@@ -41,6 +49,9 @@ import {
   productFromDetail,
 } from "./lib/darf-parse.mjs";
 import { AFE_BASE, AFE_CATEGORIES, parseAfeProduct, parseListing } from "./lib/afe-parse.mjs";
+import { productFromRecord } from "./lib/kvvw-parse.mjs";
+import { JUMBO_BASE, JUMBO_CATEGORIES, parseJumboProduct } from "./lib/jumbo-parse.mjs";
+import { productFromOpff, shouldImportOpff } from "./lib/opff-parse.mjs";
 
 const DB_FILE = path.join(process.cwd(), ".data", "oervoer.db");
 const SQL_FILE = path.join(process.cwd(), "db", "catalog.sql");
@@ -49,6 +60,12 @@ const SNAPSHOT_FILES = {
   darf: path.join(process.cwd(), "data", "darf-products.json"),
   afe: path.join(process.cwd(), "data", "afe-products.json"),
 };
+/**
+ * De browser-crawl van kvvwebwinkel.nl (Cloudflare, 30 s per verzoek) schrijft
+ * geen HTML maar productrecords in chunk-bestanden; die leest --import-chunks.
+ */
+const KVW_CHUNK_DIR = path.join(process.cwd(), ".data", "kvvw");
+const KVW_SNAPSHOT_FILE = path.join(process.cwd(), "data", "kvvw-products.json");
 /** Bronnen zonder sitemap: die komen alleen uit hun snapshot. */
 const LOG_FILE = path.join(process.cwd(), ".data", "catalog-scan.log");
 const LOCK_FILE = path.join(process.cwd(), ".data", "catalog-scan.lock");
@@ -233,6 +250,9 @@ function aliasesFor(product) {
   if (brand && name.toUpperCase().startsWith(brand.toUpperCase())) {
     const rest = name.slice(brand.length).trim();
     if (rest.length > 2) list.add(rest);
+  }
+  if (product.part === "brok") {
+    for (const alias of ["brok", "brokken", "brokvoer", "droogvoer"]) list.add(alias);
   }
   return [...list].filter((alias) => alias.length >= 3);
 }
@@ -792,6 +812,177 @@ async function crawlAfe(db, source, runId, counts) {
   }
 }
 
+/**
+ * Alle productrecords uit de chunk-bestanden van de browser-crawl, één per URL.
+ * De chunks zijn cumulatief (elke chunk bevat de stand tot dan), dus de laatste
+ * vermelding van een URL wint; een product dat in de honden- en de
+ * kattencategorie staat wordt dier BEIDE.
+ */
+function readKvvwRecords() {
+  if (!fs.existsSync(KVW_CHUNK_DIR)) return [];
+  const byUrl = new Map();
+  for (const file of fs.readdirSync(KVW_CHUNK_DIR).sort()) {
+    let chunk;
+    try {
+      chunk = JSON.parse(fs.readFileSync(path.join(KVW_CHUNK_DIR, file), "utf8"));
+    } catch {
+      continue; // oude downloadtests en halve bestanden overslaan
+    }
+    if (!Array.isArray(chunk?.products)) continue;
+    for (const record of chunk.products) {
+      if (!record?.url) continue;
+      const earlier = byUrl.get(record.url);
+      byUrl.set(record.url, earlier && earlier.animal !== record.animal ? { ...record, animal: "BEIDE" } : record);
+    }
+  }
+  return [...byUrl.values()];
+}
+
+/**
+ * Schrijft het verse vlees naar de snapshot voor de boodschappenlijst. Houdbaar
+ * vlees (gekookt/gedroogd) hoort daar niet bij, en een product zonder gewicht,
+ * prijs of beschikbaarheid kan de lijst niet afprijzen of wegen.
+ */
+function writeKvvwSnapshot(products) {
+  const rows = products
+    .filter((product) => !/houdbaar/i.test(product.category ?? ""))
+    .filter((product) => product.available && product.weightG && product.priceCents)
+    .map((product) => Object.fromEntries(SNAPSHOT_FIELDS.map((field) => [field, product[field] ?? null])))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), "nl"));
+  fs.mkdirSync(path.dirname(KVW_SNAPSHOT_FILE), { recursive: true });
+  fs.writeFileSync(KVW_SNAPSHOT_FILE, `${JSON.stringify(rows, null, 2)}\n`);
+  console.log(`snapshot: ${rows.length} verse producten naar ${path.relative(process.cwd(), KVW_SNAPSHOT_FILE)}`);
+}
+
+/**
+ * Jumbo: droogvoer voor hond en kat. De categoriepagina's zijn server-gerenderd
+ * en pagineren met ?offSet=24 (toegestaan in robots.txt). Alleen analytische
+ * bestanddelen gaan mee; toegevoegde vitaminen zijn geen totaalgehalte.
+ */
+async function crawlJumbo(db, source, runId, counts) {
+  const probe = await robotsAllows(JUMBO_BASE, ["/producten/"]);
+  console.log(`robots.txt: ${probe.ok ? "ok" : "GEBLOKKEERD"} (${probe.reason})`);
+  if (!probe.ok) {
+    if (runId) finishRun(db, runId, { ...counts, sourceId: source.id }, "fout", probe.reason);
+    process.exit(1);
+  }
+
+  const found = new Map();
+  let requests = 0;
+  const pause = async () => {
+    if (requests > 0) await sleep(DELAY);
+    requests += 1;
+  };
+
+  for (const category of JUMBO_CATEGORIES) {
+    for (let offset = 0; offset <= 480; offset += 24) {
+      const url = offset > 0 ? `${category.url}?offSet=${offset}` : category.url;
+      await pause();
+      const listing = await fetchPage(url);
+      if (listing.status !== 200) {
+        counts.errors += 1;
+        console.error(`  HTTP ${listing.status} ${url}`);
+        break;
+      }
+      const $ = cheerio.load(listing.html);
+      const links = $("a.title-link")
+        .map((_, el) => $(el).attr("href"))
+        .get()
+        .filter(Boolean);
+      const unique = [...new Set(links)];
+      if (unique.length === 0) break;
+      let added = 0;
+      for (const href of unique) {
+        const productUrl = new URL(href, JUMBO_BASE).href;
+        const earlier = found.get(productUrl);
+        if (!earlier) {
+          found.set(productUrl, category.animal);
+          added += 1;
+        } else if (earlier !== category.animal) {
+          found.set(productUrl, "BEIDE");
+        }
+      }
+      console.log(`  ${category.label} offset ${offset}: ${unique.length} producten`);
+      if (LIMIT > 0 && found.size >= LIMIT) break;
+      if (added === 0) break;
+    }
+    if (LIMIT > 0 && found.size >= LIMIT) break;
+  }
+
+  console.log(`jumbo: ${found.size} droogvoerproducten`);
+  const seen = new Set();
+  for (const [index, [url, animal]] of [...found.entries()].entries()) {
+    if (LIMIT > 0 && index >= LIMIT) break;
+    if (index > 0) await sleep(DELAY);
+    try {
+      const page = await fetchPage(url);
+      counts.found += 1;
+      if (page.status !== 200) {
+        counts.errors += 1;
+        console.error(`  HTTP ${page.status} ${url}`);
+        continue;
+      }
+      const product = parseJumboProduct(page.html, { url, animal });
+      if (!product.name) {
+        counts.errors += 1;
+        console.error(`  geen titel ${url}`);
+        continue;
+      }
+      seen.add(product.slug);
+      const result = upsertProduct(db, { sourceId: source.id, runId, product });
+      if (result.status === "nieuw") counts.new += 1;
+      else if (result.status === "gelijk" || result.status === "wacht") counts.unchanged += 1;
+      else counts.changed += 1;
+      if (result.status === "nieuw" || result.status === "wacht" || result.pending) {
+        log(`  ${result.status.padEnd(9)} ${product.slug}`);
+      }
+    } catch (error) {
+      counts.errors += 1;
+      console.error(`  fout ${url}: ${error.message}`);
+    }
+  }
+
+  if (LIMIT === 0 && !DRY_RUN && seen.size > 0) deactivateMissing(db, source, seen);
+}
+
+/**
+ * Open Pet Food Facts: leest de nachtelijke JSONL-export (lokaal bestand,
+ * geen bulk-API-verkeer). Alleen Nederlandse droogvoerproducten voor hond/kat
+ * met een productnaam komen in de catalogus; ontbrekende analyse blijft leeg.
+ */
+async function importOpff(db, source, runId, counts) {
+  const file = option("file", path.join(process.cwd(), ".data", "opff-products.jsonl.gz"));
+  if (!fs.existsSync(file)) {
+    console.error(`Ontbreekt: ${file}. Download de export van https://world.openpetfoodfacts.org/data`);
+    process.exit(1);
+  }
+  console.log(`opff: ${path.relative(process.cwd(), file)} inlezen`);
+  const input = fs.createReadStream(file);
+  const stream = file.endsWith(".gz") ? input.pipe(zlib.createGunzip()) : input;
+  const lines = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  const seen = new Set();
+  for await (const line of lines) {
+    if (!line.trim()) continue;
+    let record;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!shouldImportOpff(record)) continue;
+    const product = productFromOpff(record);
+    if (!product.name || product.name.startsWith("Open Pet Food Facts ")) continue;
+    if (LIMIT > 0 && counts.found >= LIMIT) break;
+    seen.add(product.slug);
+    const result = upsertProduct(db, { sourceId: source.id, runId, product });
+    counts.found += 1;
+    if (result.status === "nieuw") counts.new += 1;
+    else if (result.status === "gelijk" || result.status === "wacht") counts.unchanged += 1;
+    else counts.changed += 1;
+  }
+  if (LIMIT === 0 && !DRY_RUN && seen.size > 0) deactivateMissing(db, source, seen);
+}
+
 async function main() {
   const db = openDb();
 
@@ -864,7 +1055,43 @@ async function main() {
     await crawlAfe(db, source, runId, counts);
   }
 
-  // 2c. De bron zelf langs (alleen bronnen met een sitemap).
+  // 2b2. jumbo.com: droogvoer voor hond en kat.
+  if (source.source_key === "jumbo") {
+    await crawlJumbo(db, source, runId, counts);
+  }
+
+  // 2b3. Open Pet Food Facts: lokale JSONL-export, geen netwerkverkeer.
+  if (source.source_key === "opff") {
+    await importOpff(db, source, runId, counts);
+  }
+
+  // 2c. kvvwebwinkel.nl: achter Cloudflare, dus gecrawld in de browser en hier
+  // alleen de gedownloade chunks inlezen. --complete pas na een volledige crawl:
+  // een halve run mag geen producten afschrijven of uit de lijst laten vallen.
+  if (source.source_key === "kvvw" && flag("import-chunks")) {
+    const records = readKvvwRecords();
+    console.log(`chunks: ${records.length} producten uit ${path.relative(process.cwd(), KVW_CHUNK_DIR) || KVW_CHUNK_DIR}`);
+    if (records.length === 0) {
+      console.error("Geen productrecords gevonden; laat de crawl eerst chunks downloaden.");
+      process.exit(1);
+    }
+    const products = [];
+    for (const record of records) {
+      const product = productFromRecord(record);
+      products.push(product);
+      const result = upsertProduct(db, { sourceId: source.id, runId, product });
+      counts.found += 1;
+      if (result.status === "nieuw") counts.new += 1;
+      else if (result.status === "gelijk" || result.status === "wacht") counts.unchanged += 1;
+      else counts.changed += 1;
+    }
+    if (flag("complete") && !DRY_RUN) {
+      deactivateMissing(db, source, new Set(products.map((product) => product.slug)));
+      writeKvvwSnapshot(products);
+    }
+  }
+
+  // 2d. De bron zelf langs (alleen bronnen met een sitemap).
   if (source.source_key === "darf" && (!flag("import-snapshot") || flag("also-scan"))) {
     const probe = await robotsAllows(DARF_BASE, ["/product/"]);
     console.log(`robots.txt: ${probe.ok ? "ok" : "GEBLOKKEERD"} (${probe.reason})`);

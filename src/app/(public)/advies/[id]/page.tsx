@@ -41,6 +41,7 @@ const COLORS: Record<string, string> = {
   spier: "#b5843c",
   bot: "#8a826f",
   gemalen: "#5f7a52",
+  brok: "#b5843c",
 };
 
 const TRANSITION = [
@@ -59,10 +60,21 @@ export default async function AdvicePage({ params }: PageProps) {
   const name = advice.animal || (advice.ras === "KAT" ? "je kat" : "je hond");
   const style = ADVICE_STYLES[advice.kind];
   const isCat = advice.ras === "KAT";
-  const shopping = shoppingListFor(advice, result.composition);
+  const mixed = result.mixed ?? null;
+  const shopping = shoppingListFor(advice, result.composition, mixed);
   const stores = storeSummary(shopping);
-  const minerals = adviceMinerals(result.composition, advice.ras, advice.pup, result.dailyGrams);
-  const shoppingMinerals = shoppingMineralReport(shopping, minerals.band);
+  const minerals = adviceMinerals(
+    result.composition,
+    advice.ras,
+    advice.pup,
+    result.dailyGrams,
+    mixed,
+  );
+  const shoppingMinerals = shoppingMineralReport(
+    shopping,
+    minerals.band,
+    mixed ? { basis: "drogeStof" } : {},
+  );
   const mineralByKey = new Map(minerals.parts.map((part) => [part.key, part]));
   const mineralTone =
     minerals.report.status === "ok"
@@ -100,6 +112,11 @@ export default async function AdvicePage({ params }: PageProps) {
               {result.dailyGrams.toLocaleString("nl-NL")}
               <span className="ml-1 text-sm font-sans text-muted">g</span>
             </p>
+            {mixed ? (
+              <p className="mt-1 text-xs text-muted">
+                {mixed.rawGrams} g rauw + {mixed.brokGrams} g brok
+              </p>
+            ) : null}
           </div>
           <div className="border-t border-line px-6 py-5 sm:border-l sm:border-t-0 sm:px-7">
             <p className="text-[0.62rem] font-medium uppercase tracking-[0.16em] text-muted">
@@ -111,6 +128,9 @@ export default async function AdvicePage({ params }: PageProps) {
                 g × {result.mealsPerDay}
               </span>
             </p>
+            {mixed ? (
+              <p className="mt-1 text-xs text-muted">brok en rauw apart geven</p>
+            ) : null}
           </div>
           <div className="border-t border-line px-6 py-5 sm:border-l sm:border-t-0 sm:px-7">
             <p className="text-[0.62rem] font-medium uppercase tracking-[0.16em] text-muted">
@@ -189,6 +209,14 @@ export default async function AdvicePage({ params }: PageProps) {
             <Info className="mt-0.5 size-4 shrink-0 text-moss" strokeWidth={1.8} />
             {style.description} {style.bestFor}
           </p>
+          {mixed ? (
+            <p className="mt-2 flex gap-2 rounded-xl bg-bone/70 p-3.5 text-xs leading-relaxed text-muted">
+              <Info className="mt-0.5 size-4 shrink-0 text-moss" strokeWidth={1.8} />
+              De getoonde samenstelling is de rauwe helft van het dagrantsoen (per{" "}
+              {advice.packageKg} kg rauw pakket). De andere helft van de energie komt uit{" "}
+              {mixed.brok.name}: {mixed.brokGrams} g per dag, voor deze periode {formatAdviceGrams(mixed.brokTotalGrams)}.
+            </p>
+          ) : null}
         </section>
 
         <section className="border-b border-line px-6 py-7 sm:px-9">
@@ -205,7 +233,7 @@ export default async function AdvicePage({ params }: PageProps) {
           <div className="mt-5 grid gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-3">
             <div className="bg-paper px-4 py-3.5">
               <p className="text-[0.62rem] font-medium uppercase tracking-[0.16em] text-muted">
-                Per 100 g voer
+                Per 100 g {mixed ? "droge stof" : "voer"}
               </p>
               <p className="num mt-1 font-display text-2xl">
                 {formatMineral(minerals.report.calciumPer100g)}
@@ -308,7 +336,8 @@ export default async function AdvicePage({ params }: PageProps) {
 
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
             De hoeveelheden zijn afgeleid van de samenstelling van je pakket en gelden voor één
-            pakket. Koop ze per stuk of per kilo, net wat handig is.
+            pakket{mixed ? " (inclusief de brok voor dezelfde periode)" : ""}. Koop ze per stuk of
+            per kilo, net wat handig is.
           </p>
 
           <div className="mt-4 divide-y divide-line/70 border-y border-line/70">
@@ -373,7 +402,8 @@ export default async function AdvicePage({ params }: PageProps) {
             <Info className="mt-0.5 size-4 shrink-0 text-moss" strokeWidth={1.8} />
             <span>
               Samen goed voor {formatMineral(shoppingMinerals.calciumG)} g calcium ·{" "}
-              {formatMineral(shoppingMinerals.calciumPer100g)} g per 100 g voer ·{" "}
+              {formatMineral(shoppingMinerals.calciumPer100g)} g per 100 g{" "}
+              {mixed ? "droge stof" : "voer"} ·{" "}
               {mineralStatusLabel(shoppingMinerals.status).toLowerCase()}
               {shoppingMinerals.caP === null
                 ? ""

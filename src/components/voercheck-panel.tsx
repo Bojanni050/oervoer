@@ -5,6 +5,7 @@ import { Plus, Search, Trash2 } from "lucide-react";
 import { shareVoercheckAction, saveVoercheckAction } from "@/app/voercheck-actions";
 import { formatMineral, mineralStatusLabel } from "@/lib/minerals";
 import { voercheckSamenvatting, voercheckTotals, type VoercheckItem } from "@/lib/voercheck";
+import { FediafTable } from "@/components/fediaf-table";
 import type { Dier } from "@/lib/types";
 
 export interface VoercheckPet {
@@ -22,6 +23,7 @@ interface CatalogHit {
   calcium: number | null;
   fosfor: number | null;
   energie: number | null;
+  analysis: Record<string, number>;
   calciumSource: string;
   energieSource: string;
   sourceKey: string;
@@ -85,6 +87,9 @@ export function VoercheckPanel({ pets, defaultPetId, loggedIn, vandaag }: Props)
   }, [query]);
 
   const voegToe = (hit: CatalogHit) => {
+    const vocht = hit.analysis?.vocht ?? null;
+    // Jumbo's categorie bevat ook wat natvoer; vocht is de betrouwbaarste grens.
+    const brok = typeof vocht === "number" ? vocht <= 20 : hit.part === "brok";
     setRows((huidig) => [
       ...huidig,
       {
@@ -93,8 +98,13 @@ export function VoercheckPanel({ pets, defaultPetId, loggedIn, vandaag }: Props)
         calcium: hit.calcium,
         fosfor: hit.fosfor,
         energie: hit.energie,
-        eiwit: null,
-        vet: null,
+        eiwit: hit.analysis?.eiwit ?? null,
+        vet: hit.analysis?.vet ?? null,
+        vocht,
+        as: hit.analysis?.as ?? null,
+        celstof: hit.analysis?.celstof ?? null,
+        nutrients: hit.analysis ?? {},
+        brok,
         bron: `${BRON_LABEL[hit.sourceKey] ?? hit.sourceKey}`,
       },
     ]);
@@ -122,7 +132,8 @@ export function VoercheckPanel({ pets, defaultPetId, loggedIn, vandaag }: Props)
             <p className="eyebrow mb-1">Voercheck</p>
             <h2 className="text-xl">Wat voer je nu?</h2>
             <p className="mt-1 text-sm text-muted">
-              Zoek een product, vul de grammen in en zie wat je dier binnenkrijgt.{" "}
+              Zoek een product (rauw of brok), vul de grammen in en zie wat je dier binnenkrijgt.
+              Brok en rauw worden op droge stof vergeleken.{" "}
               {loggedIn
                 ? "Je kunt het per dag bewaren in het dieetdagboek van je dier."
                 : "Log in om het in een dieetdagboek te bewaren."}
@@ -209,6 +220,7 @@ export function VoercheckPanel({ pets, defaultPetId, loggedIn, vandaag }: Props)
                   <tr key={`${row.name}-${index}`}>
                     <td>
                       <span className="font-medium">{row.name}</span>
+                      {row.brok ? <span className="ml-2 text-xs text-muted">brok</span> : null}
                       {row.bron ? <span className="ml-2 text-xs text-muted">{row.bron}</span> : null}
                     </td>
                     <td className="text-right">
@@ -253,15 +265,29 @@ export function VoercheckPanel({ pets, defaultPetId, loggedIn, vandaag }: Props)
         )}
 
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Tegel label="Totaal" waarde={`${Math.round(totals.grams)} g`} />
           <Tegel
-            label="Calcium per 100 g"
-            waarde={`${formatMineral(totals.calciumPer100g)} g`}
-            hint={`norm ${report.grams > 0 ? "" : ""}${mineralStatusLabel(report.status)}`}
+            label="Totaal"
+            waarde={`${Math.round(totals.grams)} g`}
+            hint={
+              totals.dryMatterGrams === null
+                ? "droge stof onbekend"
+                : `${Math.round(totals.dryMatterGrams)} g droge stof`
+            }
+          />
+          <Tegel
+            label="Calcium per 100 g ds"
+            waarde={
+              totals.calciumPer100gDm === null ||
+              report.status === "onbekend" ||
+              report.status === "leeg"
+                ? "—"
+                : `${formatMineral(totals.calciumPer100gDm)} g`
+            }
+            hint={mineralStatusLabel(report.status)}
           />
           <Tegel
             label="Ca : P"
-            waarde={totals.caP === null ? "—" : `1 : ${(1 / totals.caP).toFixed(2)}`}
+            waarde={totals.caP === null ? "—" : `${formatMineral(totals.caP)} : 1`}
           />
           <Tegel
             label="Energie"
@@ -275,6 +301,7 @@ export function VoercheckPanel({ pets, defaultPetId, loggedIn, vandaag }: Props)
         </div>
 
         <p className="mt-4 text-sm text-muted">{voercheckSamenvatting(result)}</p>
+        {rows.length > 0 ? <FediafTable report={result.fediaf} /> : null}
         <p className="mt-2 text-xs text-muted">
           Deze check is een berekening, geen diagnose. Overleg met je dierenarts als je twijfelt
           of je dier goed eet.

@@ -32,6 +32,8 @@ export interface CatalogHit {
   calcium: number | null;
   fosfor: number | null;
   energie: number | null;
+  /** Volledige analyse uit de catalogus (vocht, eiwit, vet, as, celstof, ...). */
+  analysis: Record<string, number>;
   calciumSource: string;
   energieSource: string;
   matchedAlias: string | null;
@@ -65,7 +67,26 @@ export function ensureCatalogSchema(db: DatabaseSync): void {
   db.exec(fs.readFileSync(CATALOG_SQL_FILE, "utf8"));
 }
 
+function parseAnalysis(value: unknown): Record<string, number> {
+  let parsed: unknown = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      return {};
+    }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+  const out: Record<string, number> = {};
+  for (const [key, raw] of Object.entries(parsed as Record<string, unknown>)) {
+    const number = Number(raw);
+    if (raw !== null && raw !== "" && Number.isFinite(number)) out[key] = number;
+  }
+  return out;
+}
+
 function mapHit(row: SqlRow): CatalogHit {
+  const analysis = parseAnalysis(row.analysis_json);
   return {
     id: Number(row.id),
     sourceKey: str(row.source_key),
@@ -80,9 +101,10 @@ function mapHit(row: SqlRow): CatalogHit {
     weightG: num(row.weight_g),
     priceCents: num(row.price_cents),
     available: Number(row.available) === 1,
-    calcium: num(row.calcium),
-    fosfor: num(row.fosfor),
-    energie: num(row.energie),
+    calcium: num(row.calcium) ?? analysis.calcium ?? null,
+    fosfor: num(row.fosfor) ?? analysis.fosfor ?? null,
+    energie: num(row.energie) ?? analysis.energieKcalPer100g ?? null,
+    analysis,
     calciumSource: str(row.calcium_source),
     energieSource: str(row.energie_source),
     matchedAlias: row.matched_alias ? str(row.matched_alias) : null,

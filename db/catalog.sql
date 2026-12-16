@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS catalog_products (
   name TEXT NOT NULL,
   animal TEXT NOT NULL DEFAULT '',             -- HOND | KAT | BEIDE
   flavor TEXT NOT NULL DEFAULT '',
-  part TEXT NOT NULL DEFAULT '',               -- heel|karkas|bot|spier|orgaan|pens|vis|compleet|vet
+  part TEXT NOT NULL DEFAULT '',               -- heel|karkas|bot|spier|orgaan|pens|vis|compleet|brok|vet
   whole_animal INTEGER NOT NULL DEFAULT 0,
   weight_g INTEGER,
   price_cents INTEGER,
@@ -95,6 +95,9 @@ INSERT OR IGNORE INTO catalog_sources (source_key, name, base_url, kind, active,
 VALUES
   ('darf', 'darf.nl', 'https://darf.nl', 'web', 1, datetime('now')),
   ('afe', 'animalfoodexpress.nl (KVV)', 'https://www.animalfoodexpress.nl', 'web', 1, datetime('now')),
+  ('kvvw', 'kvvwebwinkel.nl (KVV)', 'https://www.kvvwebwinkel.nl', 'web', 1, datetime('now')),
+  ('jumbo', 'jumbo.com (brok)', 'https://www.jumbo.com', 'web', 1, datetime('now')),
+  ('opff', 'Open Pet Food Facts', 'https://world.openpetfoodfacts.org', 'dataset', 1, datetime('now')),
   ('nevo', 'NEVO (RIVM)', '', 'dataset', 1, datetime('now')),
   ('usda', 'USDA FoodData Central', '', 'dataset', 1, datetime('now')),
   ('eigen', 'Eigen producten', '', 'handmatig', 1, datetime('now'));

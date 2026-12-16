@@ -11,6 +11,7 @@ const KINDS: Array<{ value: PackageKind; description: string }> = [
   { value: "100", description: "Karkas, orgaan, spier, bot en vis" },
   { value: "PLUS", description: "Gemalen, pens en vis" },
   { value: "COMBI", description: "Half 100%, half Gemalen Plus" },
+  { value: "GEMENGD", description: "Brok en rauw vlees, 50/50 op energie" },
 ];
 
 function SubmitButton() {

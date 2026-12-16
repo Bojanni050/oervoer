@@ -9,7 +9,7 @@ import {
   getPetByPublicId,
   saveDietReport,
 } from "@/lib/db";
-import { bandFor, summariseMinerals } from "@/lib/minerals";
+import { voercheckTotals, type VoercheckItem } from "@/lib/voercheck";
 import type { Dier } from "@/lib/types";
 
 /**
@@ -27,8 +27,40 @@ interface InkomendeRegel {
   energie?: unknown;
   eiwit?: unknown;
   vet?: unknown;
+  vocht?: unknown;
+  as?: unknown;
+  celstof?: unknown;
+  nutrients?: unknown;
+  brok?: unknown;
   bron?: unknown;
   catalogId?: unknown;
+}
+
+interface SchoneRegel {
+  name: string;
+  grams: number;
+  calcium: number | null;
+  fosfor: number | null;
+  energie: number | null;
+  eiwit: number | null;
+  vet: number | null;
+  vocht: number | null;
+  as: number | null;
+  celstof: number | null;
+  nutrients: VoercheckItem["nutrients"];
+  brok: boolean;
+  bron: string;
+  catalogId: number | null;
+}
+
+function schoneNutriënten(value: unknown): VoercheckItem["nutrients"] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const out: Record<string, number> = {};
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    const parsed = numOrNull(raw);
+    if (parsed !== null) out[key] = parsed;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 function numOrNull(value: unknown): number | null {
@@ -49,17 +81,7 @@ function petVanGebruiker(publicId: string, userId: number) {
   return pet;
 }
 
-function leesRegels(formData: FormData): Array<Required<{
-  name: string;
-  grams: number;
-  calcium: number | null;
-  fosfor: number | null;
-  energie: number | null;
-  eiwit: number | null;
-  vet: number | null;
-  bron: string;
-  catalogId: number | null;
-}>> {
+function leesRegels(formData: FormData): SchoneRegel[] {
   const raw = String(formData.get("regels") ?? "[]");
   let parsed: InkomendeRegel[] = [];
   try {
@@ -78,6 +100,11 @@ function leesRegels(formData: FormData): Array<Required<{
       energie: numOrNull(regel.energie),
       eiwit: numOrNull(regel.eiwit),
       vet: numOrNull(regel.vet),
+      vocht: numOrNull(regel.vocht),
+      as: numOrNull(regel.as),
+      celstof: numOrNull(regel.celstof),
+      nutrients: schoneNutriënten(regel.nutrients),
+      brok: regel.brok === true,
       bron: String(regel.bron ?? "").slice(0, 40),
       catalogId: numOrNull(regel.catalogId),
     }))
@@ -112,6 +139,7 @@ export async function saveVoercheckAction(formData: FormData): Promise<void> {
       energie: regel.energie,
       eiwit: regel.eiwit,
       vet: regel.vet,
+      vocht: regel.vocht,
       bron: regel.bron,
       catalogId: regel.catalogId,
     });
@@ -132,14 +160,7 @@ export async function shareVoercheckAction(formData: FormData): Promise<void> {
   const regels = leesRegels(formData);
   if (regels.length === 0) redirect("/?tab=voercheck&fout=leeg");
 
-  const band = bandFor(ras, pup);
-  const report = summariseMinerals(
-    regels.map((regel) => ({
-      grams: regel.grams,
-      minerals: { calcium: regel.calcium, fosfor: regel.fosfor, energie: regel.energie },
-    })),
-    band,
-  );
+  const check = voercheckTotals(regels, ras, pup);
 
   const id = newSessionToken().slice(0, 22);
   saveDietReport({
@@ -151,7 +172,7 @@ export async function shareVoercheckAction(formData: FormData): Promise<void> {
       ? String(formData.get("day"))
       : vandaag(),
     items: regels,
-    totals: report,
+    totals: check,
   });
 
   redirect(`/voercheck/r/${id}`);

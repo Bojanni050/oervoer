@@ -3,7 +3,7 @@
  * hier worden ze vertaald naar concrete producten. Eerst een passend
  * DARF-product, met de generieke ingredientenlijst als fallback.
  */
-import { PROTEINS, type CompositionPart } from "./advice";
+import { PROTEINS, type CompositionPart, type MixedAdvice } from "./advice";
 import {
   boneFor,
   darfMinerals,
@@ -27,6 +27,7 @@ import {
   afeTasteBasisFor,
   type AfeProduct,
 } from "./afe";
+import { kvvwFishFor, kvvwPartFor, kvvwTasteBasisFor } from "./kvvw";
 import type { AdviceRecord } from "./types";
 
 export type StoreKind = "Supermarkt" | "Slager" | "Visboer" | "Online";
@@ -52,6 +53,8 @@ export interface ShoppingLine {
   minerals: MineralValues;
   /** Bijdrage van deze regel aan het calcium in het pakket. */
   calciumG: number;
+  /** g droge stof per 100 g; alleen gezet bij een brokregel. */
+  drogeStof?: number;
 }
 
 type PartKey = "vis" | "pens" | "karkas" | "orgaan" | "spier" | "bot" | "gemalen";
@@ -246,10 +249,16 @@ function calciumGrams(grams: number, minerals: MineralValues): number {
 export function shoppingMineralReport(
   lines: ShoppingLine[],
   band: MineralBand,
+  options: { basis?: "voer" | "drogeStof" } = {},
 ): MineralReport {
   return summariseMinerals(
-    lines.map((line) => ({ grams: line.grams, minerals: line.minerals })),
+    lines.map((line) => ({
+      grams: line.grams,
+      minerals: line.minerals,
+      drogeStof: options.basis === "drogeStof" ? (line.drogeStof ?? 30) : undefined,
+    })),
     band,
+    options,
   );
 }
 
@@ -341,22 +350,23 @@ function wholeAnimalTotals(
 export function shoppingListFor(
   advice: Pick<AdviceRecord, "likes" | "donts" | "ras">,
   composition: CompositionPart[],
+  mixed?: MixedAdvice | null,
 ): ShoppingLine[] {
   const likes = advice.likes.filter(
     (like) => !advice.donts.some((dont) => dont.toUpperCase() === like.toUpperCase()),
   );
   const { choices: meatChoices, preferred } = meatChoicesFor(likes, advice.donts);
   const wholeTotals = wholeAnimalTotals(composition, meatChoices, preferred);
-  // Een visvoorkeur krijgt een echte visworst van AFE; zonder die voorkeur
-  // blijft de bestaande DARF-viskeuze staan.
+  // Een visvoorkeur krijgt een echte visworst van AFE of KVVW; zonder die
+  // voorkeur blijft de bestaande DARF-viskeuze staan.
   const wantsFish = likes.includes("ZALM") || likes.includes("VIS");
-  const afeFish = wantsFish ? afeFishFor(advice.ras) : undefined;
+  const kvvFish = wantsFish ? (afeFishFor(advice.ras) ?? kvvwFishFor(advice.ras)) : undefined;
   const lines: ShoppingLine[] = [];
 
   for (const part of composition) {
     if (part.key === "vis") {
-      const products = afeFish
-        ? [fromAfe(afeFish, "vis")]
+      const products = kvvFish
+        ? [fromAfe(kvvFish, "vis")]
         : darfOrFallback(
             fishFor(likes, advice.donts.map((dont) => dont.toUpperCase())),
             visProducts(likes),
@@ -375,9 +385,9 @@ export function shoppingListFor(
     }
 
     if (part.key === "pens") {
-      const afePens = afePartFor("pens", part.grams, advice.ras);
-      const products = afePens
-        ? [fromAfe(afePens, "pens")]
+      const kvvPens = afePartFor("pens", part.grams, advice.ras) ?? kvvwPartFor("pens", part.grams, advice.ras);
+      const products = kvvPens
+        ? [fromAfe(kvvPens, "pens")]
         : darfOrFallback(
             pensFor(meatChoices, advice.donts.map((dont) => dont.toUpperCase())),
             [
@@ -409,19 +419,21 @@ export function shoppingListFor(
           (CATALOG[protein]?.[partKey]?.length ?? 0) > 0
             ? (CATALOG[protein]?.[partKey] ?? [])
             : genericOrganProducts();
-        const afe = afePartFor(partKey, amounts[index], advice.ras, protein);
+        const kvv =
+          afePartFor(partKey, amounts[index], advice.ras, protein) ??
+          kvvwPartFor(partKey, amounts[index], advice.ras, protein);
         const darf =
           partKey === "orgaan"
             ? organFor(protein, amounts[index])
             : boneFor(protein, amounts[index]);
-        products = afe ? [fromAfe(afe, partKey)] : darfOrFallback(darf, fallback);
+        products = kvv ? [fromAfe(kvv, partKey)] : darfOrFallback(darf, fallback);
       } else {
         const fallback = CATALOG[protein]?.[partKey] ?? [];
         const grams = wholeTotals.get(protein) ?? amounts[index];
         // Eerst een Pure-worst van hetzelfde dier en dezelfde smaak. Die dekt,
         // net als ALRODA Puur, spiervlees, bot en orgaan in één pak. Zonder
         // match blijven de DARF-keuze en daarna de generieke lijst ongewijzigd.
-        const basis = afeTasteBasisFor(protein, grams, advice.ras);
+        const basis = afeTasteBasisFor(protein, grams, advice.ras) ?? kvvwTasteBasisFor(protein, grams, advice.ras);
         products = basis
           ? [fromAfe(basis, "heel dier")]
           : darfOrFallback(wholeAnimalFor(protein, grams), fallback, "heel dier");
@@ -437,6 +449,34 @@ export function shoppingListFor(
         minerals,
         calciumG: calciumGrams(amounts[index], minerals),
       });
+    });
+  }
+
+  if (mixed) {
+    const brokMinerals: MineralValues = {
+      calcium: mixed.brok.calcium,
+      fosfor: mixed.brok.fosfor,
+      energie: mixed.brok.energie,
+    };
+    lines.push({
+      key: "brok",
+      label: `Brok (${mixed.brok.name})`,
+      partLabel: "Brok (droogvoer)",
+      grams: mixed.brokTotalGrams,
+      products: [
+        {
+          name: `${mixed.brok.name} (${formatShopWeight(mixed.brok.weightG)})`,
+          store: "Online",
+          note: "Voor dezelfde periode als het rauwe pakket; geef apart van rauw vlees.",
+          url: mixed.brok.url,
+          priceCents: mixed.brok.priceCents,
+          weightG: mixed.brok.weightG,
+          minerals: brokMinerals,
+        },
+      ],
+      minerals: brokMinerals,
+      calciumG: calciumGrams(mixed.brokTotalGrams, brokMinerals),
+      drogeStof: 100 - mixed.brok.vocht,
     });
   }
 

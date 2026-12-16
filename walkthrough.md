@@ -515,3 +515,95 @@
     alle drie de stijlen: calcium binnen de band, geen dubbele producten, AFE levert de
     Pure-worsten, de pens en de vis. `tsc --noEmit` en `npm run build` groen, zoeken op
     "paard", "pens", "orgaan", "zalm" en "alaska" vindt de nieuwe producten.
+
+## 2026-12-16 (Brokvoer en volledige FEDIAF-toets in de voercheck)
+
+- Findings: De voercheck toetste alleen calcium/fosfor per 100 g voer met een vaste 30% droge
+  stof. DARF Vol (koudgeperste brok) stond al in de catalogus maar als `compleet` en met ~95%
+  droge stof, waardoor het calciumoordeel onterecht "boven de norm" werd. Daarnaast was er geen
+  volledige nutriëntentoets. Bo wil brokvoer kunnen toevoegen om te zien of een dier voldoende
+  voedingsstoffen binnenkrijgt, met ontbrekende waarden expliciet als onbekend.
+- Conclusions: De voercheck rekent voortaan op droge stof (g per 100 g DS) en gebruikt daarvoor
+  de vochtwaarde per product; rauw zonder vocht valt terug op 30% DS, brok zonder vocht krijgt
+  "onbekend". De calciumband komt uit dezelfde FEDIAF-kolommen als het advies. DARF Vol krijgt
+  `part = brok` en zoekaliassen. Voor de volledige toets staan de FEDIAF 2025-tabellen (hond/kat,
+  volwassen/pup) in `fediaf.ts`; elk nutriënt wordt alleen getoetst als alle regels een waarde
+  hebben, anders staat het op onbekend. Bij brok gelden de droge-voedingminima voor seleen/taurine.
+- Actions:
+  - `src/lib/fediaf.ts` (nieuw): FEDIAF 2025-nutriënten, eenheden, groepen en normen per 100 g DS.
+  - `src/lib/minerals.ts`: `summariseMinerals` ondersteunt nu basis `drogeStof` met `drogeStof`
+    per regel en geeft calcium per 100 g DS; advies blijft ongewijzigd op as-fed.
+  - `src/lib/voercheck.ts`: droge-stofberekening, `FediafReport`, `VoercheckTotals` met
+    `calciumPer100gDm`/`dryMatterGrams`, en samenvatting met aantal getoetste nutriënten.
+  - `src/lib/catalog.ts`: cataloguszoekresultaat geeft de volledige `analysis` mee (vocht, eiwit,
+    vet, as, celstof).
+  - `src/components/fediaf-table.tsx` (nieuw) + `src/components/voercheck-panel.tsx`: brok
+    herkennen, vocht/eiwit/vet meesturen, calcium per 100 g DS tonen en de FEDIAF-tabel renderen.
+  - `src/app/voercheck-actions.ts`, `src/app/voercheck/r/[token]/page.tsx`, `src/lib/db.ts`,
+    `src/lib/types.ts`: deelmomentopname bewaart nu het volledige `VoercheckResult`; oudere
+    momentopnames vallen terug op het oude `MineralReport`. `diet_items.vocht` toegevoegd met
+    migratie.
+  - `scripts/lib/darf-parse.mjs`, `scripts/catalog-scan.mjs`, `db/catalog.sql`: DARF Vol is
+    `brok`, aliassen `brok`/`brokken`/`brokvoer`/`droogvoer`. Lokale database bijgewerkt (28
+    Vol-rijen).
+  - `README.md`: voercheck, droge stof, FEDIAF-toets en projectstructuur bijgewerkt.
+  - Getest: `npm run typecheck` en `npm run build` slagen. Rekenkern: 100 g DARF Vol Regular
+    (4% vocht) geeft 1,38 g Ca per 100 g DS en "binnen de norm"; zonder vocht "onbekend".
+    Playwright: `brok` zoeken vindt DARF Vol, toevoegen toont 96 g DS, 1,38 g Ca/100 g DS,
+    Ca:P 1,65:1, 4 van 43 nutriënten getoetst, rest onbekend; deel-link `/voercheck/r/...`
+    toont dezelfde tabel.
+
+## 2026-12-16 (Jumbo, Open Pet Food Facts en vierde stijl Gemengd)
+
+- Findings: Bo wil naast DARF ook Jumbo en Open Pet Food Facts als catalogusbron, en een
+  vierde menustijl voor gemengd brok + vlees. Jumbo-pagina's zijn server-rendered en hebben een
+  voedingswaardentabel; de categorieën droogvoer-hond en droogvoer-kat bevatten samen 90
+  producten. OPFF is een open JSONL-export (ODbL) maar bevat vrijwel geen nutritionele velden;
+  de Nederlandse droogvoerfilter levert 27 producten zonder analyse. Half-half op gewicht bij
+  brok en rauw zou de calorieën bijna verdubbelen; daarom is de vierde stijl op energie verdeeld.
+- Conclusions: Jumbo en OPFF zijn eigen catalogusbronnen (`jumbo`, `opff`) met eigen parsers;
+  ontbrekende analyses blijven leeg/onbekend. De stijl `GEMENGD` gebruikt DARF Vol
+  (Regular/Kat/Pup) voor 50% van de energie en het Combi-rauwe menu voor de andere 50%; de
+  grammen worden met kcal omgerekend, het pakket blijft het rauwe pakket en brok wordt voor
+  dezelfde periode meegerekend. De mineralen- en boodschappenlijsttoets gebruikt bij Gemengd
+  droge stof.
+- Actions:
+  - `scripts/lib/jumbo-parse.mjs` + `crawlJumbo` in `scripts/catalog-scan.mjs`: 90
+    Jumbo-droogvoerproducten geïmporteerd (jumbo: 90, 0 fouten); alleen analytische
+    bestanddelen, natvoer in de categorie op `compleet` gezet.
+  - `scripts/lib/opff-parse.mjs` + `importOpff` in `scripts/catalog-scan.mjs`: Nederlandse
+    droogvoerproducten uit de OPFF-export geïmporteerd (opff: 27); analyses ontbreken nog in
+    de bron en blijven dus onbekend.
+  - `db/catalog.sql`: bronnen `jumbo` en `opff` toegevoegd; `src/lib/catalog.ts` ongewijzigd
+    nodig (analyse werd al meegegeven).
+  - `src/lib/types.ts`, `src/lib/globals.ts`: `PackageKind` uitgebreid met `GEMENGD`.
+  - `src/lib/advice.ts`: stijl `Gemengd brok en vlees`, `MixedAdvice`, brokkeuze per dier,
+    50/50 op energie, `adviceMinerals` op droge stof voor gemengd.
+  - `src/lib/shopping.ts`: brokregel in de boodschappenlijst, `drogeStof` op de regel,
+    `shoppingMineralReport` ondersteunt nu droge stof.
+  - `src/components/advice-wizard.tsx`, `src/app/(public)/advies/[id]/page.tsx`,
+    `src/app/(public)/page.tsx`, `src/components/order-form.tsx`, `src/components/voercheck-panel.tsx`:
+    vierde stijl in wizard en orderformulier, dagverdeling rauw+brok, pakketduur,
+    mineralenweergave per 100 g DS, brokregel in de boodschappenlijst, onbekend-calcium toont
+    nu "—" in plaats van 0,00.
+  - `README.md`: stijltabel, bronnen, commando's en uitleg bijgewerkt.
+  - Getest: `npm run typecheck` en `npm run build` slagen. Playwright: advies 20 kg hond,
+    Gemengd, 10 kg → 250 g rauw + 112 g DARF Vol Regular per dag, 40 dagen, 1,67 g Ca per
+    100 g DS binnen de norm; Jumbo-zoekresultaat (Frolic) toont 2 van 43 nutriënten en
+    calcium onbekend; OPFF-zoekresultaat (IAMS) verschijnt als bron opff.
+
+## 2026-12-16 (Catalogustimer op Strato uitgebreid)
+
+- Findings: De systemd-service `oervoer-catalog.service` op Strato draaide wekelijks DARF, USDA en
+  AFE, maar nog niet Jumbo en OPFF. Voor OPFF moet eerst de export van ongeveer 20 MB worden
+  opgehaald; die hoort niet in de scanner zelf.
+- Conclusions: `scripts/fetch-opff.mjs` haalt de export atomair op naar
+  `.data/opff-products.jsonl.gz`; bij een mislukte download blijft de vorige export staan en
+  gaat de run daarmee verder. De service draait nu wekelijks DARF, USDA, AFE, Jumbo, OPFF-download
+  en OPFF-import achter elkaar. De oude unit is op de server bewaard als
+  `oervoer-catalog.service.bak-20261216`; daarna is `systemctl daemon-reload` uitgevoerd.
+- Actions:
+  - `scripts/fetch-opff.mjs` (nieuw), `package.json` script `catalog:opff-download`.
+  - `README.md`: timer-unit gelijkgetrokken met de server en uitgebreid met Jumbo/OPFF;
+    downloadcommando en projectstructuur bijgewerkt.
+  - `/etc/systemd/system/oervoer-catalog.service` op Strato bijgewerkt (backup ernaast).

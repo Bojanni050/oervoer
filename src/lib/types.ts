@@ -2,7 +2,7 @@ import type { AdviceResult } from "./advice";
 
 export type Dier = "KAT" | "HOND";
 export type Portie = "beide" | "kleine porties" | "grote porties";
-export type PackageKind = "100" | "PLUS" | "COMBI";
+export type PackageKind = "100" | "PLUS" | "COMBI" | "GEMENGD";
 export type OrderStatus = "nieuw" | "picklist" | "afgerond";
 
 export interface OrderRecord {
@@ -68,6 +68,7 @@ export interface DietItemRecord {
   energie: number | null;
   eiwit: number | null;
   vet: number | null;
+  vocht: number | null;
   bron: string;
   catalogId: number | null;
   createdAt: string;

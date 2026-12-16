@@ -203,6 +203,16 @@ export function productMinerals(product: {
 export interface MineralInput {
   grams: number;
   minerals: MineralValues;
+  /**
+   * g droge stof per 100 g product. Alleen nodig bij basis "drogeStof";
+   * null betekent onbekend (en maakt het oordeel dus "onbekend").
+   */
+  drogeStof?: number | null;
+}
+
+export interface MineralSummaryOptions {
+  /** "voer" = per 100 g zoals gevoerd (rauw advies); "drogeStof" = per 100 g DS. */
+  basis?: "voer" | "drogeStof";
 }
 
 export type MineralStatus = "leeg" | "onbekend" | "laag" | "ok" | "hoog";
@@ -257,8 +267,15 @@ export function mineralStatusLabel(status: MineralStatus): string {
  * Telt calcium en fosfor op over een set regels (picklijstregels, delen van het
  * advies of boodschappenlijstregels) en toetst het resultaat aan de band.
  */
-export function summariseMinerals(items: MineralInput[], band: MineralBand): MineralReport {
+export function summariseMinerals(
+  items: MineralInput[],
+  band: MineralBand,
+  options: MineralSummaryOptions = {},
+): MineralReport {
+  const basisMode = options.basis ?? "voer";
   let grams = 0;
+  let basisGrams = 0;
+  let unknownBasisGrams = 0;
   let unknownGrams = 0;
   let calciumG = 0;
   let fosforG = 0;
@@ -270,37 +287,52 @@ export function summariseMinerals(items: MineralInput[], band: MineralBand): Min
   for (const item of items) {
     const itemGrams = Math.max(0, item.grams);
     grams += itemGrams;
-    if (item.minerals.calcium === null) unknownGrams += itemGrams;
+
+    let itemBasisGrams = itemGrams;
+    if (basisMode === "drogeStof") {
+      if (typeof item.drogeStof === "number" && Number.isFinite(item.drogeStof) && item.drogeStof >= 0 && item.drogeStof <= 100) {
+        itemBasisGrams = (itemGrams * item.drogeStof) / 100;
+      } else {
+        itemBasisGrams = 0;
+        unknownBasisGrams += itemGrams;
+      }
+    }
+    basisGrams += itemBasisGrams;
+
+    if (item.minerals.calcium === null) unknownGrams += itemBasisGrams || (basisMode === "voer" ? itemGrams : 0);
     else calciumG += (itemGrams * item.minerals.calcium) / 100;
     if (item.minerals.fosfor === null) {
       // geen fosfor bekend: verhouding niet zinvol over de hele set
     } else {
       fosforG += (itemGrams * item.minerals.fosfor) / 100;
-      fosforKnownGrams += itemGrams;
+      fosforKnownGrams += itemBasisGrams;
     }
     if (item.minerals.energie !== undefined && item.minerals.energie !== null) {
       energieKcal += (itemGrams * item.minerals.energie) / 100;
-      energieKnownGrams += itemGrams;
+      energieKnownGrams += itemBasisGrams;
       if (item.minerals.energieBron === "schatting") energieEstimated = true;
     }
   }
 
-  const calciumPer100g = grams > 0 ? (calciumG / grams) * 100 : 0;
-  const completeEnergie = grams > 0 && energieKnownGrams === grams;
+  const calciumPer100g = basisGrams > 0 ? (calciumG / basisGrams) * 100 : 0;
+  const completeEnergie = basisGrams > 0 && unknownBasisGrams === 0 && energieKnownGrams === basisGrams;
   const calciumPer1000Kcal = completeEnergie && energieKcal > 0 ? (calciumG / energieKcal) * 1000 : null;
-  const energiePer100g = completeEnergie && energieKcal > 0 ? (energieKcal / grams) * 100 : null;
+  const energiePer100g = completeEnergie && energieKcal > 0 && grams > 0 ? (energieKcal / grams) * 100 : null;
   const energieBron: MineralReport["energieBron"] = !completeEnergie
     ? null
     : energieEstimated
       ? "schatting"
       : "opgave";
-  const completeFosfor = grams > 0 && fosforKnownGrams === grams && fosforG > 0;
+  const completeFosfor = basisGrams > 0 && unknownBasisGrams === 0 && fosforKnownGrams === basisGrams && fosforG > 0;
   const caP = completeFosfor ? calciumG / fosforG : null;
-  const range = calciumRangePer100g(band);
+  const range =
+    basisMode === "drogeStof"
+      ? { min: band.calciumMinDm, max: band.calciumMaxDm }
+      : calciumRangePer100g(band);
 
   let status: MineralStatus = "ok";
   if (grams <= 0) status = "leeg";
-  else if (unknownGrams > grams * 0.1) status = "onbekend";
+  else if (unknownBasisGrams > 0 || unknownGrams > basisGrams * 0.1) status = "onbekend";
   else if (calciumPer100g < range.min) status = "laag";
   else if (range.max !== null && calciumPer100g > range.max) status = "hoog";
 
@@ -308,19 +340,24 @@ export function summariseMinerals(items: MineralInput[], band: MineralBand): Min
     range.max === null
       ? `${formatMineral(range.min)} g of hoger`
       : `${formatMineral(range.min)} – ${formatMineral(range.max)} g`;
-  const basis = `${formatMineral(calciumPer100g)} g calcium per 100 g voer (${band.label}: ${rangeText}, ${band.source})`;
+  const eenheid = basisMode === "drogeStof" ? "g droge stof" : "g voer";
+  const omschrijving = `${formatMineral(calciumPer100g)} g calcium per 100 ${eenheid} (${band.label}: ${rangeText}, ${band.source})`;
 
   let message: string;
   if (status === "leeg") {
     message = "Geen gewicht om te rekenen.";
   } else if (status === "onbekend") {
-    message = `Calcium onbekend voor ${Math.round(unknownGrams)} van ${Math.round(grams)} g; ${basis}.`;
+    if (unknownBasisGrams > 0) {
+      message = `Droge stof onbekend voor ${Math.round(unknownBasisGrams)} van ${Math.round(grams)} g; calcium niet te toetsen.`;
+    } else {
+      message = `Calcium onbekend voor ${Math.round(unknownGrams)} van ${Math.round(basisGrams)} g droge stof; ${omschrijving}.`;
+    }
   } else if (status === "laag") {
-    message = `Onder de norm: ${basis}. Meer calciumrijke botten (kipnek, kippenvleugel) of los calcium toevoegen.`;
+    message = `Onder de norm: ${omschrijving}. Meer calciumrijke botten (kipnek, kippenvleugel) of los calcium toevoegen.`;
   } else if (status === "hoog") {
-    message = `Boven de norm: ${basis}. Minder bot of calciumarmere botten (lamsbot, rundbot) gebruiken.`;
+    message = `Boven de norm: ${omschrijving}. Minder bot of calciumarmere botten (lamsbot, rundbot) gebruiken.`;
   } else {
-    message = `Binnen de norm: ${basis}.`;
+    message = `Binnen de norm: ${omschrijving}.`;
   }
 
   if ((status === "ok" || status === "laag" || status === "hoog") && band.caPMin > 0 && caP !== null) {

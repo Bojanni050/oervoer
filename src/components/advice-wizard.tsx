@@ -117,7 +117,9 @@ export function AdviceWizard({ pets = [], defaultPetId, loggedIn = false }: Advi
   }
 
   const recommended = validWeight ? recommendedPackageKg(ras, weightNumber) : 10;
-  const minerals = advice ? adviceMinerals(advice.composition, ras, pup, advice.dailyGrams) : null;
+  const minerals = advice
+    ? adviceMinerals(advice.composition, ras, pup, advice.dailyGrams, advice.mixed)
+    : null;
 
   function toggleDont(value: string) {
     setDonts((current) =>
@@ -464,7 +466,8 @@ export function AdviceWizard({ pets = [], defaultPetId, loggedIn = false }: Advi
                 <p className="eyebrow mb-1">Stap 3</p>
                 <h2 className="text-2xl">Kies je stijl</h2>
                 <p className="mt-1 text-sm text-muted">
-                  Elk menu heeft dezelfde voedingswaarde, maar een andere opbouw.
+                  Elk menu is compleet, met een andere opbouw. Bij Gemengd gaat de helft van de
+                  energie naar brok en de helft naar het rauwe menu.
                 </p>
               </div>
 
@@ -513,9 +516,14 @@ export function AdviceWizard({ pets = [], defaultPetId, loggedIn = false }: Advi
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {PACKAGE_SIZES.map((size) => {
                     const active = packageKg === size;
-                    const days = validWeight
-                      ? daysForPackage(ras, weightNumber, size)
-                      : 0;
+                    let days = validWeight ? daysForPackage(ras, weightNumber, size) : 0;
+                    if (validWeight && kind === "GEMENGD") {
+                      try {
+                        days = buildAdvice({ ...draft, packageKg: size }).days;
+                      } catch {
+                        days = 0;
+                      }
+                    }
                     return (
                       <button
                         key={size}
@@ -627,6 +635,14 @@ export function AdviceWizard({ pets = [], defaultPetId, loggedIn = false }: Advi
                   {advice.mealGrams} g × {mealsPerDay}
                 </dd>
               </div>
+              {advice.mixed ? (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-white/65">Rauw + brok</dt>
+                  <dd className="text-right font-medium">
+                    {advice.mixed.rawGrams} g + {advice.mixed.brokGrams} g
+                  </dd>
+                </div>
+              ) : null}
               <div className="flex justify-between gap-3">
                 <dt className="text-white/65">Pakket</dt>
                 <dd className="font-medium">
@@ -654,7 +670,8 @@ export function AdviceWizard({ pets = [], defaultPetId, loggedIn = false }: Advi
             {minerals ? (
               <p className="mt-2 text-xs leading-relaxed text-white/70">
                 {mineralStatusLabel(minerals.report.status)} ·{" "}
-                {formatMineral(minerals.report.calciumPer100g)} g calcium per 100 g voer
+                {formatMineral(minerals.report.calciumPer100g)} g calcium per 100 g{" "}
+                {advice.mixed ? "droge stof" : "voer"}
               </p>
             ) : null}
           </>

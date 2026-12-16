@@ -133,6 +133,7 @@ function openDb(): DatabaseSync {
       energie REAL,
       eiwit REAL,
       vet REAL,
+      vocht REAL,
       bron TEXT NOT NULL DEFAULT '',
       catalog_id INTEGER,
       created_at TEXT NOT NULL
@@ -155,6 +156,7 @@ function openDb(): DatabaseSync {
   addColumnIfMissing(db, "advices", "pet_id", "INTEGER REFERENCES pets(id) ON DELETE SET NULL");
   addColumnIfMissing(db, "users", "role", "TEXT NOT NULL DEFAULT 'user'");
   addColumnIfMissing(db, "advices", "likes", "TEXT NOT NULL DEFAULT '[]'");
+  addColumnIfMissing(db, "diet_items", "vocht", "REAL");
   db.exec("CREATE INDEX IF NOT EXISTS idx_advices_user ON advices(user_id)");
   db.exec("CREATE INDEX IF NOT EXISTS idx_diet_items_pet_day ON diet_items(pet_id, day)");
 
@@ -765,6 +767,7 @@ function mapDietItem(row: SqlRow): DietItemRecord {
     energie: num(row.energie),
     eiwit: num(row.eiwit),
     vet: num(row.vet),
+    vocht: num(row.vocht),
     bron: String(row.bron ?? ""),
     catalogId:
       row.catalog_id === null || row.catalog_id === undefined ? null : Number(row.catalog_id),
@@ -783,6 +786,7 @@ export interface NewDietItem {
   energie: number | null;
   eiwit?: number | null;
   vet?: number | null;
+  vocht?: number | null;
   bron?: string;
   catalogId?: number | null;
 }
@@ -792,8 +796,8 @@ export function addDietItem(input: NewDietItem): number {
   const result = db
     .prepare(
       `INSERT INTO diet_items
-        (pet_id, user_id, day, name, grams, calcium, fosfor, energie, eiwit, vet, bron, catalog_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (pet_id, user_id, day, name, grams, calcium, fosfor, energie, eiwit, vet, vocht, bron, catalog_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       input.petId,
@@ -806,6 +810,7 @@ export function addDietItem(input: NewDietItem): number {
       input.energie,
       input.eiwit ?? null,
       input.vet ?? null,
+      input.vocht ?? null,
       (input.bron ?? "").trim(),
       input.catalogId ?? null,
       new Date().toISOString(),

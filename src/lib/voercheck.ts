@@ -1,4 +1,15 @@
-import { bandFor, summariseMinerals, type MineralReport } from "./minerals";
+import {
+  bandFor,
+  dietKeyFor,
+  DRY_MATTER_SHARE,
+  summariseMinerals,
+  type MineralReport,
+} from "./minerals";
+import {
+  fediafStandards,
+  type FediafNutrientStandard,
+  type NutrientKey,
+} from "./fediaf";
 import type { Dier } from "./types";
 
 /**
@@ -6,7 +17,11 @@ import type { Dier } from "./types";
  * voedingsstoffen op en zetten dat naast de norm voor dat dier.
  *
  * Bewust dezelfde rekenkern als het advies (`minerals.ts`), zodat er niet twee
- * waarheden ontstaan over calcium, fosfor en de Ca:P-verhouding.
+ * waarheden ontstaan over calcium, fosfor en de Ca:P-verhouding. Het verschil:
+ * de voercheck kan rauw voer én brok bevatten. Daarom toetsen we op droge stof
+ * (g per 100 g DS), niet op g per 100 g voer. Brok heeft namelijk ~90% droge
+ * stof en rauw voer ~30%; as-fed vergelijken zou brok onterecht "te hoog"
+ * maken. Ontbreekt de vochtwaarde van brok, dan blijft het oordeel "onbekend".
  */
 
 export interface VoercheckItem {
@@ -22,6 +37,16 @@ export interface VoercheckItem {
   eiwit?: number | null;
   /** g vet per 100 g product */
   vet?: number | null;
+  /** g vocht per 100 g product (bepaalt de droge stof) */
+  vocht?: number | null;
+  /** g ruwe as per 100 g product */
+  as?: number | null;
+  /** g ruwe celstof per 100 g product */
+  celstof?: number | null;
+  /** Overige nutriënten per 100 g product, in de eenheid van de FEDIAF-norm. */
+  nutrients?: Partial<Record<NutrientKey, number | null>>;
+  /** Brok/droogvoer: droge stof niet standaard op 30% zetten. */
+  brok?: boolean;
   /** Herkomst van de cijfers: catalogus, usda, of zelf ingevoerd. */
   bron?: string;
 }
@@ -33,8 +58,12 @@ export interface VoercheckTotals {
   energie: number;
   eiwit: number;
   vet: number;
-  /** g calcium per 100 g voer */
+  /** g calcium per 100 g voer (as-fed, alleen ter informatie) */
   calciumPer100g: number;
+  /** g calcium per 100 g droge stof; null als droge stof onbekend is */
+  calciumPer100gDm: number | null;
+  /** g droge stof in het rantsoen; null als een brokregel geen vochtwaarde heeft */
+  dryMatterGrams: number | null;
   /** g calcium per 1000 kcal */
   calciumPer1000kcal: number | null;
   caP: number | null;
@@ -43,9 +72,27 @@ export interface VoercheckTotals {
   vetPct: number | null;
 }
 
+export type FediafStatus = "laag" | "ok" | "hoog" | "onbekend";
+
+export interface FediafRow extends FediafNutrientStandard {
+  /** Binnenkrijgen per 100 g droge stof; null als (een van) de waarden ontbreekt. */
+  value: number | null;
+  status: FediafStatus;
+}
+
+export interface FediafReport {
+  rows: FediafRow[];
+  known: number;
+  total: number;
+  /** True zodra er brok in het rantsoen zit (kies dan de droge-vorm-norm). */
+  dryFood: boolean;
+  summary: string;
+}
+
 export interface VoercheckResult {
   totals: VoercheckTotals;
   report: MineralReport;
+  fediaf: FediafReport;
   /** Hoeveel regels geen eigen calciumwaarde hadden. */
   zonderCalcium: number;
 }
@@ -56,6 +103,61 @@ function sumBy(items: VoercheckItem[], field: "calcium" | "fosfor" | "energie" |
     if (value === null || value === undefined) return sum;
     return sum + (item.grams * value) / 100;
   }, 0);
+}
+
+/** g droge stof per 100 g product, of null als die voor brok ontbreekt. */
+function dryMatterShare(item: VoercheckItem): number | null {
+  const vocht = item.vocht;
+  if (typeof vocht === "number" && Number.isFinite(vocht) && vocht >= 0 && vocht < 100) {
+    return (100 - vocht) / 100;
+  }
+  // Rauw voer zonder vochtwaarde: dezelfde aanname als het advies (~30% DS).
+  if (item.brok) return null;
+  return DRY_MATTER_SHARE;
+}
+
+function nutrientValue(item: VoercheckItem, key: NutrientKey): number | null {
+  if (key === "eiwit") return item.eiwit ?? null;
+  if (key === "vet") return item.vet ?? null;
+  if (key === "calcium") return item.calcium;
+  if (key === "fosfor") return item.fosfor;
+  const value = item.nutrients?.[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function fediafReport(
+  items: VoercheckItem[],
+  ras: Dier,
+  pup: boolean,
+  dryMatterGrams: number | null,
+): FediafReport {
+  const dryFood = items.some((item) => item.brok === true);
+  const standards = fediafStandards(dietKeyFor(ras, pup), dryFood);
+  const rows: FediafRow[] = standards.map((standard) => {
+    const values = items.map((item) => nutrientValue(item, standard.key));
+    if (dryMatterGrams === null || dryMatterGrams <= 0 || values.some((value) => value === null)) {
+      return { ...standard, value: null, status: "onbekend" as const };
+    }
+    const amount = items.reduce((sum, item, index) => sum + (item.grams * (values[index] as number)) / 100, 0);
+    const value = (amount / dryMatterGrams) * 100;
+    let status: FediafStatus = "ok";
+    if (standard.min === null && standard.max === null) status = "onbekend";
+    else if (standard.min !== null && value < standard.min - 1e-6) status = "laag";
+    else if (standard.max !== null && value > standard.max + 1e-6) status = "hoog";
+    return { ...standard, value, status };
+  });
+  const known = rows.filter((row) => row.status !== "onbekend").length;
+  const low = rows.filter((row) => row.status === "laag").length;
+  const high = rows.filter((row) => row.status === "hoog").length;
+  const summary =
+    items.length === 0
+      ? "Nog niets ingevuld."
+      : known === 0
+        ? "Van dit rantsoen is nog geen enkel nutriënt met een FEDIAF-norm te toetsen."
+        : low > 0 || high > 0
+          ? `${known} van ${rows.length} nutriënten te toetsen: ${low} onder de norm, ${high} boven de norm.`
+          : `${known} van ${rows.length} nutriënten te toetsen; die vallen binnen de FEDIAF-norm.`;
+  return { rows, known, total: rows.length, dryFood, summary };
 }
 
 export function voercheckTotals(
@@ -70,13 +172,30 @@ export function voercheckTotals(
   const eiwit = sumBy(items, "eiwit");
   const vet = sumBy(items, "vet");
 
+  let dryMatterGrams: number | null = 0;
+  for (const item of items) {
+    const share = dryMatterShare(item);
+    if (share === null) {
+      dryMatterGrams = null;
+      break;
+    }
+    if (dryMatterGrams !== null) dryMatterGrams += Math.max(0, item.grams) * share;
+  }
+
   const report = summariseMinerals(
-    items.map((item) => ({
-      grams: item.grams,
-      minerals: { calcium: item.calcium, fosfor: item.fosfor, energie: item.energie },
-    })),
+    items.map((item) => {
+      const share = dryMatterShare(item);
+      return {
+        grams: item.grams,
+        minerals: { calcium: item.calcium, fosfor: item.fosfor, energie: item.energie },
+        drogeStof: share === null ? null : share * 100,
+      };
+    }),
     bandFor(ras, pup),
+    { basis: "drogeStof" },
   );
+
+  const fediaf = fediafReport(items, ras, pup, dryMatterGrams);
 
   const totals: VoercheckTotals = {
     grams,
@@ -86,6 +205,9 @@ export function voercheckTotals(
     eiwit,
     vet,
     calciumPer100g: grams > 0 ? (calcium / grams) * 100 : 0,
+    calciumPer100gDm:
+      dryMatterGrams !== null && dryMatterGrams > 0 ? (calcium / dryMatterGrams) * 100 : null,
+    dryMatterGrams,
     calciumPer1000kcal: energie > 0 ? (calcium / energie) * 1000 : null,
     caP: fosfor > 0 ? calcium / fosfor : null,
     eiwitPct: energie > 0 ? ((eiwit * 4) / energie) * 100 : null,
@@ -95,16 +217,18 @@ export function voercheckTotals(
   return {
     totals,
     report,
+    fediaf,
     zonderCalcium: items.filter((item) => item.calcium === null || item.calcium === undefined).length,
   };
 }
 
 /** Korte, feitelijke samenvatting onder de cijfers. */
 export function voercheckSamenvatting(result: VoercheckResult): string {
-  const { totals, report } = result;
+  const { totals, report, fediaf } = result;
   if (totals.grams <= 0) return "Vul eerst in wat je dier eet.";
   if (result.zonderCalcium > 0) {
     return `${result.zonderCalcium} regel(s) zonder eigen analyse: die tellen niet mee in het calciumtotaal.`;
   }
-  return report.message;
+  const basis = report.status === "onbekend" ? "" : ` ${fediaf.summary}`;
+  return `${report.message}${basis}`;
 }

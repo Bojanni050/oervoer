@@ -52,14 +52,16 @@ export function textOf($el) {
 }
 
 export function parseWeight(text) {
+  // "gram" en "gr" komen ook voor, meestal in keuzelijsten ("1 x 500 gram").
+  const clean = String(text ?? "").replace(/(\d)\s*(gram|gr)\b/gi, "$1 g");
   // Multipacks: "10 x 1 kg", "6 x 500 g".
-  const multi = String(text ?? "").match(/(\d+)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(kg|g)\b/i);
+  const multi = clean.match(/(\d+)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(kg|g)\b/i);
   if (multi) {
     const count = Number.parseInt(multi[1], 10);
     const each = Number.parseFloat(multi[2].replace(",", "."));
     return Math.round(count * each * (multi[3].toLowerCase() === "kg" ? 1000 : 1));
   }
-  const match = String(text ?? "").match(/(\d+(?:[.,]\d+)?)\s*(kg|g)\b/i);
+  const match = clean.match(/(\d+(?:[.,]\d+)?)\s*(kg|g)\b/i);
   if (!match) return null;
   const value = Number.parseFloat(match[1].replace(",", "."));
   return Math.round(value * (match[2].toLowerCase() === "kg" ? 1000 : 1));
@@ -215,6 +217,8 @@ export function derivePart({ brand, name, compositionLength = 0 }) {
   const wholeAnimal = isWholeAnimalCandidate(brand, name) && !loosePart && !FISH.test(name);
 
   if (wholeAnimal) return { part: "heel", wholeAnimal: true };
+  // DARF Vol is koudgeperste droogvoeding (brok), geen rauw compleet menu.
+  if (brand === "DARF" && /\bVol\b/i.test(name)) return { part: "brok", wholeAnimal: false };
   // DARF en MEAT4DOGS verkopen kant-en-klare maaltijden (KVV/Compleet/Classic),
   // ook als de naam één dier of één vis noemt.
   if (brand === "DARF" || brand === "MEAT4DOGS") return { part: "compleet", wholeAnimal: false };

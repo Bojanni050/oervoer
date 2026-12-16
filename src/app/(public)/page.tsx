@@ -246,7 +246,7 @@ export default async function HomePage({
 
       <section>
         <div className="mb-6 max-w-2xl">
-          <p className="eyebrow mb-1">De drie stijlen</p>
+          <p className="eyebrow mb-1">De vier stijlen</p>
           <h2 className="text-3xl">Zelfde voeding, andere opbouw</h2>
           <p className="mt-2 text-sm leading-relaxed text-muted">
             De pakketten van OerVoer heten intern anders dan je op de site ziet. We hebben ze
@@ -307,6 +307,13 @@ function componentsFor(kind: PackageKind): string[] {
       "Ongeveer de helft karkas, met bot en kraakbeen",
       "Spiervlees, orgaan en een kleiner deel vis",
       "Voor katten de zachtere karkasvariant",
+    ];
+  }
+  if (kind === "GEMENGD") {
+    return [
+      "De helft van de energie uit DARF Vol brok",
+      "De andere helft uit een compleet rauw menu",
+      "Brok en rauw in aparte maaltijden geven",
     ];
   }
   return [
