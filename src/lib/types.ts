@@ -3,29 +3,6 @@ import type { AdviceResult } from "./advice";
 export type Dier = "KAT" | "HOND";
 export type Portie = "beide" | "kleine porties" | "grote porties";
 export type PackageKind = "100" | "PLUS" | "COMBI" | "GEMENGD";
-export type OrderStatus = "nieuw" | "picklist" | "afgerond";
-
-export interface OrderRecord {
-  id: number;
-  owner: string;
-  animal: string;
-  geslacht: string;
-  gecastreerd: string;
-  actief: string;
-  overgangs: string;
-  weight: number;
-  packageKg: number;
-  kind: PackageKind;
-  pup: boolean;
-  ras: Dier;
-  donts: string[];
-  prefers: string[];
-  portie: Portie;
-  factor: number;
-  status: OrderStatus;
-  notes: string;
-  createdAt: string;
-}
 
 export interface AdviceRecord {
   id: string;

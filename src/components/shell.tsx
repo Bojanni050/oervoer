@@ -2,11 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, ClipboardList, LayoutDashboard } from "lucide-react";
+import { ArrowLeft, LayoutDashboard } from "lucide-react";
 
 const NAV = [
-  { href: "/beheer", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/beheer/orders", label: "Orders", icon: ClipboardList },
+  { href: "/beheer", label: "Productcatalogus", icon: LayoutDashboard },
 ];
 
 export function PawMark() {
@@ -65,7 +64,7 @@ export function Sidebar() {
             Naar de adviesapp
           </Link>
           <p className="text-xs leading-relaxed text-muted">
-            Rauw voer voor honden en katten. Orders, adviezen en de productcatalogus.
+            Rauw voer voor honden en katten. Adviezen en de productcatalogus.
           </p>
           <p className="font-mono text-[0.62rem] uppercase tracking-[0.14em] text-muted/70">
             OerVoer · sinds 2014

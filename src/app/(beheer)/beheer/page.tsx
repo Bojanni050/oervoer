@@ -1,53 +1,122 @@
 import Link from "next/link";
-import { ArrowUpRight, ChevronRight, ClipboardList, Package, Plus } from "lucide-react";
+import { ExternalLink, Package, Search } from "lucide-react";
 import { PageHeader } from "@/components/shell";
-import { KindBadge, Stat, StatusBadge } from "@/components/ui";
-import { dashboardStats, database, listOrders } from "@/lib/db";
-import { catalogStats } from "@/lib/catalog";
-import { formatDate, formatKg, initials } from "@/lib/format";
+import { EmptyState, Stat } from "@/components/ui";
+import { catalogStats, listCatalogProducts } from "@/lib/catalog";
+import { dashboardStats, database } from "@/lib/db";
+import { formatDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-export default function DashboardPage() {
-  const stats = dashboardStats();
+const PAGE_SIZE = 48;
+
+const PART_LABELS: Record<string, string> = {
+  heel: "Heel dier",
+  karkas: "Karkas",
+  bot: "Bot",
+  spier: "Spiervlees",
+  orgaan: "Orgaan",
+  pens: "Pens",
+  vis: "Vis",
+  compleet: "Compleet",
+  brok: "Brok",
+  vet: "Vet",
+};
+
+const ANIMAL_LABELS: Record<string, string> = {
+  HOND: "Hond",
+  KAT: "Kat",
+  BEIDE: "Hond & kat",
+};
+
+function formatDecimal(value: number, digits = 2): string {
+  return value.toLocaleString("nl-NL", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
+
+function formatWeight(weightG: number | null): string {
+  if (!weightG) return "";
+  if (weightG >= 1000) {
+    return `${(weightG / 1000).toLocaleString("nl-NL", { maximumFractionDigits: 2 })} kg`;
+  }
+  return `${weightG} g`;
+}
+
+function formatPrice(priceCents: number | null): string {
+  if (!priceCents) return "";
+  return `€ ${(priceCents / 100).toLocaleString("nl-NL", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string; bron?: string; pagina?: string }>;
+}) {
+  const params = await searchParams;
+  const query = (params.q ?? "").trim();
   const catalog = catalogStats(database());
-  const orders = listOrders().slice(0, 6);
+  const sources = catalog.perSource.filter((source) => source.count > 0);
+  const selectedSource = sources.some((source) => source.sourceKey === params.bron)
+    ? (params.bron as string)
+    : "";
+  const page = Math.max(1, Number.parseInt(params.pagina ?? "1", 10) || 1);
+  const { products, total } = listCatalogProducts(database(), {
+    q: query,
+    sourceKey: selectedSource || undefined,
+    limit: PAGE_SIZE,
+    offset: (page - 1) * PAGE_SIZE,
+  });
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const today = new Date().toLocaleDateString("nl-NL", {
     weekday: "long",
     day: "numeric",
     month: "long",
   });
+  const stats = dashboardStats();
+
+  const hrefFor = (options: { bron?: string; pagina?: number }) => {
+    const next = new URLSearchParams();
+    if (query) next.set("q", query);
+    if (options.bron) next.set("bron", options.bron);
+    if (options.pagina && options.pagina > 1) next.set("pagina", String(options.pagina));
+    const suffix = next.toString();
+    return suffix ? `/beheer?${suffix}` : "/beheer";
+  };
+
+  const start = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const end = Math.min(total, page * PAGE_SIZE);
 
   return (
     <div>
       <PageHeader
         eyebrow={today.charAt(0).toUpperCase() + today.slice(1)}
-        title="De slagerij, vandaag."
-        description="Openstaande orders, adviezen en de stand van de productcatalogus."
+        title="Productcatalogus"
+        description="Alle producten uit de catalogus, met hun voedingswaarden. Zoek op naam of merk of filter op bron."
         actions={
-          <>
-            <Link href="/beheer/orders/nieuw" className="btn btn-primary">
-              <Plus className="size-4" /> Nieuwe order
-            </Link>
-            <Link href="/beheer/orders" className="btn btn-secondary">
-              <ClipboardList className="size-4" /> Alle orders
-            </Link>
-          </>
+          <Link href="/?tab=voercheck" className="btn btn-secondary">
+            <Package className="size-4" /> Voercheck openen
+          </Link>
         }
       />
 
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat label="Producten" value={catalog.active} hint="Actief in de catalogus" accent="moss" />
         <Stat
-          label="Open orders"
-          value={stats.openOrders}
-          hint="Nog niet afgerond"
-          accent="moss"
+          label="Met calcium"
+          value={catalog.withCalcium}
+          hint={`${catalog.active - catalog.withCalcium} zonder eigen calcium`}
+          accent={catalog.withCalcium < catalog.active ? "ochre" : "moss"}
         />
         <Stat
-          label="Afgerond vandaag"
-          value={stats.doneToday}
-          hint="Orders op afgerond gezet"
-          accent="ochre"
+          label="Met energie"
+          value={catalog.withEnergie}
+          hint={`${catalog.withEnergie} van ${catalog.active} producten`}
+          accent="ink"
         />
         <Stat
           label="Adviezen"
@@ -55,124 +124,165 @@ export default function DashboardPage() {
           hint="Berekend via de site"
           accent="ink"
         />
-        <Stat
-          label="Catalogus"
-          value={stats.catalogProducts}
-          hint={`${stats.catalogWithCalcium} met calcium`}
-          accent={stats.catalogWithCalcium < stats.catalogProducts ? "rust" : "moss"}
-        />
       </section>
 
-      <div className="mt-6 grid gap-5 lg:grid-cols-[1.6fr_1fr]">
-        <section className="surface overflow-hidden">
-          <div className="flex items-center justify-between border-b border-line px-5 py-4">
-            <div>
-              <p className="eyebrow">Laatste orders</p>
-              <h2 className="mt-1 text-xl">Klaar om te pakken</h2>
-            </div>
+      <section className="mt-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <nav className="flex flex-wrap gap-1 rounded-2xl border border-line bg-paper p-1">
             <Link
-              href="/beheer/orders"
-              className="group inline-flex items-center gap-1 text-sm font-semibold text-moss"
+              href={hrefFor({})}
+              className={`rounded-full px-3.5 py-1.5 text-sm font-semibold transition-colors ${
+                selectedSource === "" ? "bg-moss text-white" : "text-muted hover:text-ink"
+              }`}
             >
-              Alles
-              <ArrowUpRight className="size-4 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+              Alle
+              <span
+                className={`ml-1.5 font-mono text-[0.68rem] ${
+                  selectedSource === "" ? "text-white/60" : "text-muted/70"
+                }`}
+              >
+                {catalog.active}
+              </span>
             </Link>
-          </div>
-
-          {orders.length === 0 ? (
-            <p className="px-5 py-10 text-center text-sm text-muted">
-              Nog geen orders. Maak de eerste aan.
-            </p>
-          ) : (
-            <ul>
-              {orders.map((order) => (
-                <li key={order.id} className="border-b border-line/70 last:border-b-0">
-                  <Link
-                    href={`/beheer/orders/${order.id}`}
-                    className="flex items-center gap-3 px-5 py-3.5 transition-colors hover:bg-moss-soft/40"
+            {sources.map((source) => {
+              const active = selectedSource === source.sourceKey;
+              return (
+                <Link
+                  key={source.sourceKey}
+                  href={hrefFor({ bron: source.sourceKey })}
+                  className={`rounded-full px-3.5 py-1.5 text-sm font-semibold transition-colors ${
+                    active ? "bg-moss text-white" : "text-muted hover:text-ink"
+                  }`}
+                >
+                  {source.name}
+                  <span
+                    className={`ml-1.5 font-mono text-[0.68rem] ${
+                      active ? "text-white/60" : "text-muted/70"
+                    }`}
                   >
-                    <span className="grid size-10 shrink-0 place-items-center rounded-full bg-moss-soft font-display text-sm text-moss">
-                      {initials(order.animal)}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-baseline gap-2">
-                        <span className="truncate font-semibold">{order.animal}</span>
-                        <span className="truncate text-xs text-muted">{order.owner}</span>
-                      </span>
-                      <span className="mt-1 flex flex-wrap items-center gap-2">
-                        <KindBadge kind={order.kind} packageKg={order.packageKg} />
-                        <span className="text-xs text-muted">
-                          {order.ras === "KAT" ? "Kat" : "Hond"} · {formatKg(order.weight, 1)}
-                        </span>
-                      </span>
-                    </span>
-                    <span className="hidden shrink-0 text-right sm:block">
-                      <StatusBadge status={order.status} />
-                      <span className="mt-1 block text-[0.68rem] text-muted">
-                        {formatDate(order.createdAt)}
-                      </span>
-                    </span>
-                    <ChevronRight className="size-4 shrink-0 text-muted/60" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <div className="space-y-5">
-          <section className="surface p-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="eyebrow">Catalogus</p>
-                <h2 className="mt-1 text-xl">Productdata</h2>
-              </div>
-              <Package className="size-5 text-muted" strokeWidth={1.7} />
-            </div>
-
-            <ul className="mt-4 space-y-2.5 text-sm">
-              {catalog.perSource.map((bron) => (
-                <li key={bron.sourceKey} className="flex items-center justify-between gap-3">
-                  <span className="truncate">{bron.name}</span>
-                  <span className="num shrink-0 text-xs text-muted">
-                    {bron.count} · {bron.withCalcium} met Ca
+                    {source.count}
                   </span>
-                </li>
-              ))}
-            </ul>
+                </Link>
+              );
+            })}
+          </nav>
 
-            <p className="mt-4 text-xs text-muted">
-              {catalog.lastRun
-                ? `Laatste scan: ${formatDate(catalog.lastRun.startedAt)} · ${catalog.lastRun.status} · ${catalog.lastRun.changed} gewijzigd`
-                : "Nog geen scan gedraaid."}
-              {catalog.pendingChanges > 0 ? ` · ${catalog.pendingChanges} wacht op goedkeuring` : ""}
-            </p>
-          </section>
-
-          <section className="surface bg-moss p-5 text-white">
-            <p className="text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-white/60">
-              Werkwijze
-            </p>
-            <ol className="mt-3 space-y-3 text-sm">
-              {[
-                ["Order", "Dier, gewicht, pakket en dieetwensen."],
-                ["Advies", "De site rekent het dagrantsoen en de samenstelling uit."],
-                ["Catalogus", "De scanner houdt voedingswaarden van producten bij."],
-              ].map(([title, text], index) => (
-                <li key={title} className="flex gap-3">
-                  <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-white/15 font-mono text-[0.7rem]">
-                    {index + 1}
-                  </span>
-                  <span>
-                    <span className="font-semibold">{title}</span>
-                    <span className="block text-white/70">{text}</span>
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </section>
+          <form className="relative" action="/beheer" method="get">
+            {selectedSource ? <input type="hidden" name="bron" value={selectedSource} /> : null}
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+            <input
+              type="search"
+              name="q"
+              defaultValue={query}
+              placeholder="Zoek product, merk of alias…"
+              className="input w-full pl-9 sm:w-72"
+            />
+          </form>
         </div>
-      </div>
+
+        <p className="mb-3 text-xs text-muted">
+          {total === 0
+            ? "Geen producten gevonden."
+            : `${start}–${end} van ${total} producten${selectedSource ? ` · ${sources.find((source) => source.sourceKey === selectedSource)?.name ?? selectedSource}` : ""}`}
+          {catalog.lastRun
+            ? ` · laatste scan ${formatDate(catalog.lastRun.startedAt)} (${catalog.lastRun.status})`
+            : ""}
+        </p>
+
+        {products.length === 0 ? (
+          <EmptyState
+            title="Geen producten gevonden"
+            description={
+              query
+                ? `Niets gevonden voor “${query}”. Probeer een andere zoekterm of kies een andere bron.`
+                : "Er staan nog geen producten in deze bron."
+            }
+          />
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {products.map((product) => (
+              <article key={product.id} className="surface flex flex-col p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="eyebrow truncate">{product.sourceName}</p>
+                    <h2 className="mt-1 font-display text-lg leading-tight">{product.name}</h2>
+                    {product.brand ? (
+                      <p className="mt-0.5 text-xs text-muted">{product.brand}</p>
+                    ) : null}
+                  </div>
+                  {product.part ? (
+                    <span className="pill shrink-0 border-line bg-bone text-muted">
+                      {PART_LABELS[product.part] ?? product.part}
+                    </span>
+                  ) : null}
+                </div>
+
+                <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-line pt-3 text-xs">
+                  <div>
+                    <dt className="text-muted">Calcium</dt>
+                    <dd className="num mt-0.5 font-medium">
+                      {product.calcium === null ? "—" : `${formatDecimal(product.calcium)} g`}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted">Fosfor</dt>
+                    <dd className="num mt-0.5 font-medium">
+                      {product.fosfor === null ? "—" : `${formatDecimal(product.fosfor)} g`}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted">Energie</dt>
+                    <dd className="num mt-0.5 font-medium">
+                      {product.energie === null ? "—" : `${Math.round(product.energie)} kcal`}
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="mt-3 flex items-center justify-between gap-2 border-t border-line/70 pt-3 text-xs text-muted">
+                  <span>
+                    {ANIMAL_LABELS[product.animal] ?? product.animal}
+                    {product.weightG ? ` · ${formatWeight(product.weightG)}` : ""}
+                    {product.priceCents ? ` · ${formatPrice(product.priceCents)}` : ""}
+                    {product.analysis.vocht !== undefined ? ` · ${formatDecimal(product.analysis.vocht, 1)}% vocht` : ""}
+                  </span>
+                  {product.url ? (
+                    <a
+                      href={product.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 font-medium text-moss hover:underline"
+                    >
+                      Bron <ExternalLink className="size-3" />
+                    </a>
+                  ) : null}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+
+        {pages > 1 ? (
+          <nav className="mt-5 flex items-center justify-between gap-3 text-sm">
+            {page > 1 ? (
+              <Link href={hrefFor({ bron: selectedSource, pagina: page - 1 })} className="btn btn-secondary">
+                Vorige
+              </Link>
+            ) : (
+              <span />
+            )}
+            <span className="text-xs text-muted">
+              Pagina {page} van {pages}
+            </span>
+            {page < pages ? (
+              <Link href={hrefFor({ bron: selectedSource, pagina: page + 1 })} className="btn btn-secondary">
+                Volgende
+              </Link>
+            ) : (
+              <span />
+            )}
+          </nav>
+        ) : null}
+      </section>
     </div>
   );
 }

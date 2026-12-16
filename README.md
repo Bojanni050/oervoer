@@ -19,8 +19,9 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:3000> voor de adviesapp en <http://localhost:3000/beheer> voor de
-beheer. Bij de eerste start wordt `.data/oervoer.db` aangemaakt en gevuld met zes voorbeeldorders.
+Open <http://localhost:3000> voor de adviesapp en <http://localhost:3000/beheer> voor het
+beheer. Bij de eerste start wordt `.data/oervoer.db` aangemaakt; de catalogus wordt daarna
+gevuld door de scanner (`npm run catalog:scan`).
 
 Productie:
 
@@ -50,16 +51,19 @@ npm start
   dieren opslaan met foto, gewicht en wensen, en al je adviezen terugvinden op `/account`.
   Een dier kiezen in de wizard vult de gegevens voor je in.
 - **Uitleg in gewone taal** — de interne pakketnamen zijn vertaald naar wat ze betekenen:
-  *meer gemalen*, *meer karkas* en *van beide wat*.
+  *meer gemalen*, *meer karkas*, *van beide wat* en *gemengd brok en vlees*.
 
 ### Beheer
 
-- **Dashboard** — openstaande en afgeronde orders, het aantal adviezen en de stand van de
-  catalogus (per bron, met hoeveel producten een gemeten calciumwaarde hebben).
-- **Orders** — order aanmaken met dier, gewicht, pakkettype, portiegrootte, vermijdingen en
-  smaakvoorkeuren; zoeken en filteren op status, printen, afronden en verwijderen.
-- **Beveiligd** — beheer valt onder de gewone app-login. Alleen accounts met de rol `admin`
-  komen erin; andere bezoekers worden naar hun account gestuurd.
+- **Productcatalogus** — het beheer opent op een productgrid van alle actieve producten:
+  kaarten met bron, merk, deel, calcium, fosfor, energie, dier, gewicht, prijs en vocht,
+  met een link naar de bronpagina. Je kunt zoeken op naam, merk of alias, filteren per
+  catalogusbron en bladeren door de resultaten.
+- **Cijfers** — het aantal producten, hoeveel er calcium en energie hebben, en het aantal
+  adviezen; daarnaast de laatste catalogusscan.
+- **Geen orders meer** — de orderpagina's, het orderformulier en de orderserveracties zijn
+  verwijderd. Alleen het account `bojan@studiovanderheide.nl` met rol `admin` kan bij beheer;
+  de Beheer-link is voor andere bezoekers niet zichtbaar.
 
 ## Hoe het rekent
 
@@ -427,13 +431,12 @@ src/
       not-found.tsx
     foto/[id]/route.ts       foto's uit de database
     (beheer)/beheer/
-      page.tsx               dashboard
-      orders/                lijst, nieuwe order, detail, CSV-export
+      page.tsx               productcatalogus (grid, zoeken, bronfilter, paginering)
       layout.tsx             sidebar
-    actions.ts               server actions (advies, order)
+    actions.ts               server action (advies opslaan)
     voercheck-actions.ts     server actions (dagboek, deel-link)
     account-actions.ts       server actions (registreren, inloggen, dieren, profiel)
-  components/                wizard, voercheck, fediaf-tabel, formulieren, foto-upload, UI
+  components/                wizard, voercheck, fediaf-tabel, formulieren, printknop, foto-upload, UI
   lib/
     advice.ts                dagrantsoen en menu-opbouw voor het advies
     shopping.ts              boodschappenlijst per smaak, met AFE, DARF en fallback
@@ -441,10 +444,10 @@ src/
     afe.ts                   KVV-producten van animalfoodexpress.nl kiezen per deel
     kvvw.ts                  KVV-producten van kvvwebwinkel.nl kiezen per deel
     kvv-source.ts            gedeelde KVV-selectie (verpakking, deel, smaak, mineralen)
-    catalog.ts               catalogus: schema, zoeken, statistieken, wachtende wijzigingen
+    catalog.ts               catalogus: schema, zoeken, productgrid, statistieken, wijzigingen
     auth.ts                  wachtwoorden, sessies en cookie
     photo.ts                 uploadvalidatie en opslag als BLOB
-    db.ts                    SQLite-schema, queries en seeding
+    db.ts                    SQLite-schema en queries (adviezen, dieren, dagboek, accounts)
     globals.ts               constanten uit globals.py
     minerals.ts              calciumbanden, terugvalwaarden en de mineralenberekening
     fediaf.ts                FEDIAF 2025-nutriënten en -normen per 100 g droge stof
@@ -473,14 +476,16 @@ oervoer-django/              originele Django-poging (archief)
 ## Database
 
 De SQLite-database staat in `.data/oervoer.db` en is git-ignored. Verwijder het bestand om
-opnieuw te beginnen; de volgende start zaait opnieuw.
+opnieuw te beginnen; de volgende start maakt de tabellen opnieuw aan (de catalogus moet daarna
+opnieuw gescand worden).
 
-De tabellen zijn `orders`, `advices`, `users`, `pets`, `sessions`,
-`photos`, `diet_items`, `diet_reports` en de catalogustabellen
-`catalog_sources`, `catalog_products`, `catalog_runs`, `catalog_changes` en `catalog_aliases`.
-De tabellen `products`, `picklists` en `shop_products` van de oude voorraadfunctie staan in
-bestaande databases nog leeg rond; de code gebruikt ze niet meer. In `advices.likes` staan de gekozen smaken; `users.role` bepaalt
-wie beheer mag openen. Een advies bewaart de volledige uitkomst en het dagboek bewaart per regel
+De tabellen zijn `advices`, `users`, `pets`, `sessions`, `photos`, `diet_items`,
+`diet_reports` en de catalogustabellen `catalog_sources`, `catalog_products`, `catalog_runs`,
+`catalog_changes` en `catalog_aliases`. De tabel `orders` is niet langer onderdeel van het schema
+en wordt niet meer gebruikt; in bestaande databases kan hij met oude rijen blijven staan, net als
+de oude tabellen `products`, `picklists` en `shop_products`. In `advices.likes` staan de gekozen
+smaken; `users.role` en het e-mailadres bepalen wie beheer mag openen. Een advies bewaart de
+volledige uitkomst en het dagboek bewaart per regel
 de voedingswaarden van dat moment, zodat printen en terugkijken altijd hetzelfde resultaat geven
 als de catalogus of de rekenregels daarna veranderen. Een advies van een ingelogde bezoeker verwijst naar het
 account en, indien gekozen, naar het opgeslagen dier.

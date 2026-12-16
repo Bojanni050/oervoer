@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Check, ExternalLink, Info, Printer as PrinterIcon, ShoppingBasket } from "lucide-react";
-import { PrintButton } from "@/components/order-actions";
+import { PrintButton } from "@/components/print-button";
 import { getAdvice } from "@/lib/db";
 import {
   ADVICE_STYLES,

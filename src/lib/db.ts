@@ -11,14 +11,12 @@ import type {
   DietItemRecord,
   DietReportRecord,
   Dier,
-  OrderRecord,
-  OrderStatus,
   PackageKind,
   PetRecord,
   Portie,
   UserRecord,
 } from "./types";
-import { PACKAGE_KINDS, PORTIES } from "./globals";
+import { PORTIES } from "./globals";
 
 const DB_DIR = path.join(process.cwd(), ".data");
 const DB_FILE = path.join(DB_DIR, "oervoer.db");
@@ -37,28 +35,6 @@ function openDb(): DatabaseSync {
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
-
-    CREATE TABLE IF NOT EXISTS orders (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      owner TEXT NOT NULL,
-      animal TEXT NOT NULL,
-      geslacht TEXT NOT NULL DEFAULT '',
-      gecastreerd TEXT NOT NULL DEFAULT '',
-      actief TEXT NOT NULL DEFAULT '',
-      overgangs TEXT NOT NULL DEFAULT '',
-      weight REAL NOT NULL,
-      package_kg REAL NOT NULL,
-      kind TEXT NOT NULL DEFAULT '100',
-      pup INTEGER NOT NULL DEFAULT 0,
-      ras TEXT NOT NULL DEFAULT 'HOND',
-      donts TEXT NOT NULL DEFAULT '[]',
-      prefers TEXT NOT NULL DEFAULT '[]',
-      portie TEXT NOT NULL DEFAULT 'beide',
-      factor REAL NOT NULL DEFAULT 1,
-      status TEXT NOT NULL DEFAULT 'nieuw',
-      notes TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL
-    );
 
     CREATE TABLE IF NOT EXISTS advices (
       id TEXT PRIMARY KEY,
@@ -115,7 +91,6 @@ function openDb(): DatabaseSync {
       created_at TEXT NOT NULL
     );
 
-    CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
     CREATE INDEX IF NOT EXISTS idx_pets_user ON pets(user_id);
 
@@ -163,7 +138,6 @@ function openDb(): DatabaseSync {
 
   globalThis.__oervoerDb = db;
   ensureCatalogSchema(db);
-  seedIfEmpty(db);
   return db;
 }
 
@@ -184,121 +158,6 @@ function addColumnIfMissing(
   }
 }
 
-function seedIfEmpty(db: DatabaseSync): void {
-  // Geen eigen productcatalogus meer: voorraad, picklijsten en de seed daarvoor
-  // zijn verwijderd. Alleen de voorbeeldorders blijven.
-  const orders = Number((db.prepare("SELECT COUNT(*) AS n FROM orders").get() as SqlRow).n);
-  if (orders === 0) seedOrders(db);
-}
-
-const SEED_ORDERS: Array<Partial<OrderRecord> & { owner: string; animal: string }> = [
-  {
-    owner: "Jan Pascal Grosveld",
-    animal: "James",
-    weight: 9,
-    packageKg: 20,
-    kind: "PLUS",
-    ras: "HOND",
-    donts: ["RUND", "MIDDEL BOT", "HARD BOT"],
-  },
-  {
-    owner: "Marcella Pommee",
-    animal: "April",
-    weight: 14,
-    packageKg: 10,
-    kind: "100",
-    ras: "HOND",
-    donts: ["KIP"],
-    prefers: ["EEND"],
-  },
-  {
-    owner: "Nienke Struijk",
-    animal: "Ollie",
-    weight: 4.5,
-    packageKg: 5,
-    kind: "100",
-    ras: "KAT",
-    donts: [],
-    prefers: ["ZALM"],
-  },
-  {
-    owner: "Ruud Schellen",
-    animal: "Lora",
-    weight: 32,
-    packageKg: 20,
-    kind: "COMBI",
-    ras: "HOND",
-    donts: ["PENS"],
-    prefers: ["KIP"],
-    portie: "grote porties",
-  },
-  {
-    owner: "Jennie Kemfers",
-    animal: "Shiny",
-    weight: 3.2,
-    packageKg: 5,
-    kind: "PLUS",
-    ras: "KAT",
-    donts: ["RUND"],
-  },
-  {
-    owner: "Sjoerd Kaarsemaker",
-    animal: "Saar",
-    weight: 22,
-    packageKg: 15,
-    kind: "100",
-    ras: "HOND",
-    notes: "Graag extra vis.",
-  },
-];
-
-function seedOrders(db: DatabaseSync): void {
-  for (const order of SEED_ORDERS) {
-    createOrder({
-      owner: order.owner,
-      animal: order.animal,
-      weight: order.weight ?? 0,
-      packageKg: order.packageKg ?? 0,
-      kind: order.kind ?? "100",
-      ras: order.ras ?? "HOND",
-      donts: order.donts ?? [],
-      prefers: order.prefers ?? [],
-      portie: order.portie ?? "beide",
-      factor: order.factor ?? 1,
-      notes: order.notes ?? "",
-      pup: order.pup ?? false,
-    });
-  }
-}
-
-/* ------------------------------------------------------------------ */
-/* Producten                                                          */
-/* ------------------------------------------------------------------ */
-
-function mapOrder(row: SqlRow): OrderRecord {
-  return {
-    id: Number(row.id),
-    owner: String(row.owner),
-    animal: String(row.animal),
-    geslacht: String(row.geslacht),
-    gecastreerd: String(row.gecastreerd),
-    actief: String(row.actief),
-    overgangs: String(row.overgangs),
-    weight: Number(row.weight),
-    packageKg: Number(row.package_kg),
-    kind: String(row.kind) as PackageKind,
-    pup: Number(row.pup) === 1,
-    ras: String(row.ras) as Dier,
-    donts: safeJson<string[]>(String(row.donts), []),
-    prefers: safeJson<string[]>(String(row.prefers), []),
-    portie: String(row.portie) as Portie,
-    factor: Number(row.factor),
-    status: String(row.status) as OrderStatus,
-    notes: String(row.notes),
-    createdAt: String(row.created_at),
-  };
-}
-
 function safeJson<T>(value: string, fallback: T): T {
   try {
     return JSON.parse(value) as T;
@@ -307,106 +166,8 @@ function safeJson<T>(value: string, fallback: T): T {
   }
 }
 
-export interface NewOrderInput {
-  owner: string;
-  animal: string;
-  weight: number;
-  packageKg: number;
-  kind: string;
-  ras: string;
-  donts: string[];
-  prefers: string[];
-  portie: string;
-  factor?: number;
-  notes?: string;
-  pup?: boolean;
-  geslacht?: string;
-  gecastreerd?: string;
-  actief?: string;
-  overgangs?: string;
-}
-
-export function createOrder(input: NewOrderInput): number {
-  const owner = input.owner.trim();
-  const animal = input.animal.trim();
-  if (!owner || !animal) throw new Error("Eigenaar en diernaam zijn verplicht.");
-  if (!(input.weight > 0)) throw new Error("Gewicht moet groter dan 0 zijn.");
-  if (!(input.packageKg > 0)) throw new Error("Pakketgewicht moet groter dan 0 zijn.");
-  const ras = input.ras.toUpperCase() === "KAT" ? "KAT" : "HOND";
-  const kind = (PACKAGE_KINDS as readonly string[]).includes(input.kind.toUpperCase())
-    ? input.kind.toUpperCase()
-    : "100";
-  const portie = (PORTIES as readonly string[]).includes(input.portie) ? input.portie : "beide";
-  const cleanList = (values: string[]) =>
-    [...new Set(values.map((value) => value.trim().toUpperCase()).filter(Boolean))];
-
-  const db = openDb();
-  const result = db
-    .prepare(
-      `INSERT INTO orders
-        (owner, animal, geslacht, gecastreerd, actief, overgangs, weight, package_kg, kind, pup, ras, donts, prefers, portie, factor, status, notes, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nieuw', ?, ?)`,
-    )
-    .run(
-      owner,
-      animal,
-      input.geslacht ?? "",
-      input.gecastreerd ?? "",
-      input.actief ?? "",
-      input.overgangs ?? "",
-      input.weight,
-      input.packageKg,
-      kind,
-      input.pup ? 1 : 0,
-      ras,
-      JSON.stringify(cleanList(input.donts)),
-      JSON.stringify(cleanList(input.prefers)),
-      portie,
-      input.factor && input.factor > 0 ? input.factor : 1,
-      (input.notes ?? "").trim(),
-      new Date().toISOString(),
-    );
-  return Number(result.lastInsertRowid);
-}
-
-export function listOrders(filter?: { status?: OrderStatus | "alle"; search?: string }): OrderRecord[] {
-  const db = openDb();
-  let orders = (db.prepare("SELECT * FROM orders ORDER BY created_at DESC").all() as SqlRow[]).map(
-    mapOrder,
-  );
-  if (filter?.status && filter.status !== "alle") {
-    orders = orders.filter((order) => order.status === filter.status);
-  }
-  const search = filter?.search?.trim().toLowerCase();
-  if (search) {
-    orders = orders.filter(
-      (order) =>
-        order.owner.toLowerCase().includes(search) ||
-        order.animal.toLowerCase().includes(search) ||
-        order.kind.toLowerCase().includes(search),
-    );
-  }
-  return orders;
-}
-
-export function getOrder(id: number): OrderRecord | null {
-  const db = openDb();
-  const row = db.prepare("SELECT * FROM orders WHERE id = ?").get(id) as SqlRow | undefined;
-  return row ? mapOrder(row) : null;
-}
-
-export function deleteOrder(id: number): void {
-  const db = openDb();
-  db.prepare("DELETE FROM orders WHERE id = ?").run(id);
-}
-
-export function updateOrderStatus(id: number, status: OrderStatus): void {
-  const db = openDb();
-  db.prepare("UPDATE orders SET status = ? WHERE id = ?").run(status, id);
-}
-
 /* ------------------------------------------------------------------ */
-/* Picklijsten                                                        */
+/* Adviezen                                                           */
 /* ------------------------------------------------------------------ */
 
 export interface AdviceOwner {
@@ -726,30 +487,16 @@ export function deletePet(userId: number, publicId: string): void {
 /* ------------------------------------------------------------------ */
 
 export interface DashboardStats {
-  openOrders: number;
-  doneToday: number;
   advices: number;
-  catalogProducts: number;
-  catalogWithCalcium: number;
 }
 
-/**
- * Cijfers voor het beheer-dashboard. Sinds het verdwijnen van voorraad en
- * picklijsten telt het dashboard orders, adviezen en de catalogus.
- */
+/** Cijfers voor het beheer-dashboard; de catalogus komt uit catalogStats(). */
 export function dashboardStats(): DashboardStats {
   const db = openDb();
-  const vandaag = new Date().toISOString().slice(0, 10);
-  const one = (sql: string, ...params: Array<string | number>): number =>
-    Number((db.prepare(sql).get(...params) as SqlRow | undefined)?.n ?? 0);
-
-  return {
-    openOrders: one("SELECT COUNT(*) AS n FROM orders WHERE status <> 'afgerond'"),
-    doneToday: one("SELECT COUNT(*) AS n FROM orders WHERE status = 'afgerond' AND created_at LIKE ?", `${vandaag}%`),
-    advices: one("SELECT COUNT(*) AS n FROM advices"),
-    catalogProducts: one("SELECT COUNT(*) AS n FROM catalog_products WHERE active = 1"),
-    catalogWithCalcium: one("SELECT COUNT(*) AS n FROM catalog_products WHERE active = 1 AND calcium IS NOT NULL"),
-  };
+  const advices = Number(
+    (db.prepare("SELECT COUNT(*) AS n FROM advices").get() as SqlRow | undefined)?.n ?? 0,
+  );
+  return { advices };
 }
 
 function mapDietItem(row: SqlRow): DietItemRecord {

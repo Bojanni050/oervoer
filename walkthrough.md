@@ -623,3 +623,31 @@
     voor het toegestane account.
   - `README.md`: beheerregel bijgewerkt.
   - Getest: `npm run typecheck` en `npm run build` slagen.
+
+## 2026-12-17 (Orders eruit, productgrid in beheer)
+
+- Findings: Beheer bestond vooral uit het orderboek (dashboard met open orders, orderlijst,
+  orderdetail en nieuw order). Bo wil de orders verwijderen en daarvoor een productgrid tonen.
+- Conclusions: De orderroutes, het orderformulier, de orderacties, de orderbadges en de
+  orderserveracties zijn verwijderd; de `orders`-tabel wordt niet meer aangemaakt of gebruikt,
+  maar bestaande rijen in bestaande databases blijven ongemoeid. Het beheer toont nu een
+  productgrid uit de catalogus: zoeken op naam/merk/alias, filteren per bron, paginering en
+  kaarten met calcium, fosfor, energie, deel, dier, gewicht, prijs en vocht. Daarbij nog vier
+  cijfers (producten, met calcium, met energie, adviezen). Ook zijn de OPFF-spamrecords uit de
+  import gefilterd en lokaal verwijderd.
+- Actions:
+  - `src/lib/catalog.ts`: `listCatalogProducts` met zoek- en bronfilter en paginering.
+  - `src/app/(beheer)/beheer/page.tsx`: volledig vervangen door productcatalogus-grid.
+  - `src/app/(beheer)/beheer/orders/` verwijderd; `order-form.tsx` en `order-actions.tsx`
+    verwijderd; `print-button.tsx` overgebleven voor het advies.
+  - `src/app/actions.ts`: alleen `createAdviceAction` over.
+  - `src/lib/db.ts`: orders-tabel, seedorders, orderfuncties en ordercijfers verwijderd;
+    `dashboardStats` telt alleen adviezen.
+  - `src/components/shell.tsx`, `src/components/ui.tsx`, `src/lib/types.ts`: ordernav, badges en
+    ordertypes verwijderd.
+  - `scripts/lib/opff-parse.mjs`: spam/treats/verse producten uit OPFF-filter; lokale OPFF-bron
+    opnieuw ingelezen (13 echte droogvoerproducten).
+  - `README.md`: beheer, projectstructuur, database en OPFF-filter bijgewerkt.
+  - Getest: `npm run typecheck` en `npm run build` slagen. Playwright met tijdelijke admin:
+    `/beheer` toont 48 kaarten van 826 producten, bronfilter en zoekopdracht `frolic` geven
+    2 Jumbo-producten, `/beheer/orders` geeft 404, nav bevat alleen Productcatalogus.

@@ -28,7 +28,7 @@ export function isDryPetFood(record) {
   if (!/dog|cat|hond|kat|pet/.test(`${tags(record).join(" ")} ${text(record.categories)}`.toLowerCase())) return false;
   const cats = tags(record).join(" ");
   const all = categoryText(record);
-  if (/\b(treats?|snack|koekjes?|sticks?|kauw|chew|natvoer|wet food|pat[eé]|pouch|sachet|soup|saus|gelei|vers vlees|vriesvers|bevroren|raw)\b/.test(all)) return false;
+  if (/\b(treats?|snack|koekjes?|sticks?|kauw|chew|natvoer|wet food|pat[eé]|pouch|sachet|soup|saus|gelei|vers vlees|verse|vriesvers|bevroren|raw|morsels?|dental|trainers?|salami)\b/.test(all)) return false;
   if (/dry-pet-food|dry-dog-food|dry-cat-food/.test(cats)) return true;
   return /\b(droogvoer|droogvoeding|brok|brokken|kibble|dry food|droog)\b/.test(all);
 }
@@ -134,5 +134,10 @@ export function productFromOpff(record) {
 
 export function shouldImportOpff(record) {
   if (!record || !record.code) return false;
+  const textAll = `${text(record.product_name)} ${text(record.product_name_nl)} ${text(record.brands)}`;
+  // OPFF bevat ook spamrecords met een telefoonnummer of occulttekst.
+  if (/\+?\d{10,}|secret society|secret occult|money ritual|occult|money rituals|join.*ritual/i.test(textAll)) {
+    return false;
+  }
   return isDryPetFood(record) && isDutch(record);
 }

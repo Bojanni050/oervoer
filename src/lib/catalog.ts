@@ -297,3 +297,112 @@ export function resolveCatalogChange(
   db.prepare("UPDATE catalog_changes SET status = ? WHERE id = ?").run(decision, changeId);
   return true;
 }
+
+export interface CatalogGridProduct {
+  id: number;
+  sourceKey: string;
+  sourceName: string;
+  externalId: string;
+  url: string;
+  brand: string;
+  name: string;
+  animal: string;
+  part: string;
+  weightG: number | null;
+  priceCents: number | null;
+  available: boolean;
+  calcium: number | null;
+  fosfor: number | null;
+  energie: number | null;
+  analysis: Record<string, number>;
+  updatedAt: string;
+}
+
+export interface CatalogGridQuery {
+  q?: string;
+  sourceKey?: string;
+  part?: string;
+  limit?: number;
+  offset?: number;
+}
+
+/** Producten voor het beheer-grid, met zoeken op naam, merk en aliassen. */
+export function listCatalogProducts(
+  db: DatabaseSync,
+  query: CatalogGridQuery = {},
+): { products: CatalogGridProduct[]; total: number } {
+  const limit = Math.min(120, Math.max(1, query.limit ?? 48));
+  const offset = Math.max(0, query.offset ?? 0);
+  const where: string[] = ["p.active = 1"];
+  const params: Array<string | number> = [];
+
+  if (query.sourceKey) {
+    where.push("s.source_key = ?");
+    params.push(query.sourceKey);
+  }
+  if (query.part) {
+    where.push("p.part = ?");
+    params.push(query.part);
+  }
+  const words = String(query.q ?? "")
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  for (const word of words) {
+    where.push(
+      `(lower(p.name) LIKE ? OR lower(p.brand) LIKE ?
+        OR EXISTS (SELECT 1 FROM catalog_aliases a WHERE a.product_id = p.id AND lower(a.alias) LIKE ?))`,
+    );
+    params.push(`%${word}%`, `%${word}%`, `%${word}%`);
+  }
+  const whereSql = where.join(" AND ");
+  const total = Number(
+    (
+      db
+        .prepare(
+          `SELECT COUNT(*) AS n
+             FROM catalog_products p
+             JOIN catalog_sources s ON s.id = p.source_id
+            WHERE ${whereSql}`,
+        )
+        .get(...params) as SqlRow
+    ).n,
+  );
+
+  const rows = db
+    .prepare(
+      `SELECT p.*, s.source_key AS source_key, s.name AS source_name
+         FROM catalog_products p
+         JOIN catalog_sources s ON s.id = p.source_id
+        WHERE ${whereSql}
+        ORDER BY s.name, p.name, p.weight_g
+        LIMIT ? OFFSET ?`,
+    )
+    .all(...params, limit, offset) as SqlRow[];
+
+  const products = rows.map((row) => {
+    const analysis = parseAnalysis(row.analysis_json);
+    return {
+      id: Number(row.id),
+      sourceKey: str(row.source_key),
+      sourceName: str(row.source_name),
+      externalId: str(row.external_id),
+      url: str(row.url),
+      brand: str(row.brand),
+      name: str(row.name),
+      animal: str(row.animal),
+      part: str(row.part),
+      weightG: num(row.weight_g),
+      priceCents: num(row.price_cents),
+      available: Number(row.available) === 1,
+      calcium: num(row.calcium) ?? analysis.calcium ?? null,
+      fosfor: num(row.fosfor) ?? analysis.fosfor ?? null,
+      energie: num(row.energie) ?? analysis.energieKcalPer100g ?? null,
+      analysis,
+      updatedAt: str(row.updated_at),
+    };
+  });
+
+  return { products, total };
+}
