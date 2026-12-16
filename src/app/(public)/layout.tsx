@@ -63,9 +63,8 @@ export default async function PublicLayout({ children }: { children: React.React
       <footer className="no-print border-t border-line bg-paper/60">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-7 text-xs leading-relaxed text-muted sm:flex-row sm:items-end sm:justify-between sm:px-8">
           <p className="max-w-xl">
-            OerVoer maakt rauw voer voor honden en katten. Dit advies is een berekening op basis
-            van gewicht en wensen, geen medisch advies. Twijfel je over de gezondheid van je
-            dier? Overleg met je dierenarts.
+            Dit advies is een berekening op basis van gewicht en wensen, geen medisch advies.
+            Twijfel je over de gezondheid van je dier? Overleg met je dierenarts.
           </p>
           <p className="font-mono text-[0.62rem] uppercase tracking-[0.14em] text-muted/70">
             OerVoer · sinds 2014

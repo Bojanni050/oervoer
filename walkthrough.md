@@ -669,3 +669,9 @@
   - `README.md`: beheer en projectstructuur bijgewerkt.
   - Getest: `npm run typecheck` en `npm run build` slagen; `/beheer/gebruikers` lokaal met
     tijdelijke admin gecontroleerd.
+
+## 2026-12-17 (Zin uit footer verwijderd)
+
+- Findings: In de publieke footer stond nog "OerVoer maakt rauw voer voor honden en katten."
+- Conclusions: Die zin is verwijderd; de disclaimer erachter blijft staan.
+- Actions: `src/app/(public)/layout.tsx` aangepast; `npm run typecheck` en `npm run build` slagen.
