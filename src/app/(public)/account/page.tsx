@@ -167,6 +167,12 @@ export default async function AccountPage({
                       Advies maken
                     </Link>
                     <Link
+                      href={`/?tab=voercheck&dier=${pet.publicId}#advies`}
+                      className="btn btn-secondary px-3 py-1.5 text-xs"
+                    >
+                      Voedingdagboek
+                    </Link>
+                    <Link
                       href={`/account/dieren/${pet.publicId}`}
                       className="btn btn-ghost px-3 py-1.5 text-xs"
                     >

@@ -126,6 +126,25 @@ export default async function HomePage({
             Kies eerst een dier van je account.
           </p>
         ) : null}
+        {!user ? (
+          <p className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-line bg-paper px-4 py-3 text-sm text-muted">
+            <span className="font-medium text-ink">Account nodig:</span>
+            <span>
+              een account is nodig voor het voerdagboek en om je advies en dier(en) voor later te
+              bewaren.
+            </span>
+            <Link
+              href={`/inloggen?next=${encodeURIComponent(voercheck ? "/?tab=voercheck#advies" : "/#advies")}`}
+              className="font-medium text-moss hover:underline"
+            >
+              Inloggen
+            </Link>
+            <span>of</span>
+            <Link href="/registreren" className="font-medium text-moss hover:underline">
+              account aanmaken
+            </Link>
+          </p>
+        ) : null}
 
         {voercheck ? (
           <div className="space-y-8">

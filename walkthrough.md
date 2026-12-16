@@ -682,3 +682,22 @@
   en over de interne pakketnamen van OerVoer.
 - Conclusions: Beide zinnen verwijderd; de koppen en de rest van de uitleg blijven staan.
 - Actions: `src/app/(public)/page.tsx` aangepast; `npm run typecheck` en `npm run build` slagen.
+
+## 2026-12-17 (Melding account nodig voor dagboek en bewaren)
+
+- Findings: Bezoekers zagen de accountvoorwaarde alleen verspreid in de voercheck en aan het
+  einde van de wizard.
+- Conclusions: Boven de wizard/voercheck staat nu voor uitgelogde bezoekers één duidelijke
+  melding: een account is nodig voor het voerdagboek en om je advies en dier(en) voor later te
+  bewaren, met directe links naar inloggen en account aanmaken.
+- Actions: `src/app/(public)/page.tsx` uitgebreid; `npm run typecheck` en `npm run build` slagen.
+
+## 2026-12-17 (Link naar voedingdagboek bij dier)
+
+- Findings: Op de accountpagina had elk dier een knop "Advies maken", maar geen directe link
+  naar het voercheck-dagboek van dat dier.
+- Conclusions: De dierkaart heeft nu een knop "Voedingdagboek" die naar
+  `/?tab=voercheck&dier=<publicId>#advies` gaat, waar het dieetdagboek van dat dier direct
+  opent.
+- Actions: `src/app/(public)/account/page.tsx` uitgebreid; `npm run typecheck` en
+  `npm run build` slagen.
