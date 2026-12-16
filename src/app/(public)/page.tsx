@@ -225,10 +225,6 @@ export default async function HomePage({
             <p className="eyebrow mb-1">Hoe het werkt</p>
             <h2 className="text-3xl">Van gegevens naar een menu</h2>
           </div>
-          <p className="max-w-md text-sm leading-relaxed text-muted">
-            De berekening is dezelfde als die onze slagerij gebruikt voor picklijsten. Alleen
-            zonder productnamen: eerst de hoeveelheid, dan de verhouding.
-          </p>
         </div>
 
         <ol className="grid gap-4 sm:grid-cols-3">
@@ -248,10 +244,6 @@ export default async function HomePage({
         <div className="mb-6 max-w-2xl">
           <p className="eyebrow mb-1">De vier stijlen</p>
           <h2 className="text-3xl">Zelfde voeding, andere opbouw</h2>
-          <p className="mt-2 text-sm leading-relaxed text-muted">
-            De pakketten van OerVoer heten intern anders dan je op de site ziet. We hebben ze
-            vertaald naar wat ze voor je dier betekenen.
-          </p>
         </div>
 
         <div className="grid gap-4 md:grid-cols-3">

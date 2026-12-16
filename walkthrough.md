@@ -675,3 +675,10 @@
 - Findings: In de publieke footer stond nog "OerVoer maakt rauw voer voor honden en katten."
 - Conclusions: Die zin is verwijderd; de disclaimer erachter blijft staan.
 - Actions: `src/app/(public)/layout.tsx` aangepast; `npm run typecheck` en `npm run build` slagen.
+
+## 2026-12-17 (Twee uitlegzinnen van de homepage verwijderd)
+
+- Findings: Op de homepage stonden nog de zinnen over de berekening van de slagerij/picklijsten
+  en over de interne pakketnamen van OerVoer.
+- Conclusions: Beide zinnen verwijderd; de koppen en de rest van de uitleg blijven staan.
+- Actions: `src/app/(public)/page.tsx` aangepast; `npm run typecheck` en `npm run build` slagen.
