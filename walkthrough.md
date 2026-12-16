@@ -607,3 +607,19 @@
   - `README.md`: timer-unit gelijkgetrokken met de server en uitgebreid met Jumbo/OPFF;
     downloadcommando en projectstructuur bijgewerkt.
   - `/etc/systemd/system/oervoer-catalog.service` op Strato bijgewerkt (backup ernaast).
+
+## 2026-12-17 (Beheer alleen voor bojan@studiovanderheide.nl)
+
+- Findings: `/beheer` was toegankelijk voor elk account met rol `admin`; de Beheer-link stond
+  bovendien voor iedereen in de publieke navigatie. Bo wil beheer uitsluitend voor het account
+  `bojan@studiovanderheide.nl`.
+- Conclusions: `isAdminAccount()` in `src/lib/auth.ts` eist zowel rol `admin` als exact dat
+  e-mailadres (genormaliseerd, hoofdletterongevoelig). `requireAdmin` gebruikt die check, dus ook
+  alle serveracties voor orders; de publieke layout en accountpagina tonen de Beheer-link alleen
+  voor dat account.
+- Actions:
+  - `src/lib/auth.ts`: `BEHEER_EMAIL` en `isAdminAccount`; `requireAdmin` aangepast.
+  - `src/app/(public)/layout.tsx`, `src/app/(public)/account/page.tsx`: Beheer-link/knop alleen
+    voor het toegestane account.
+  - `README.md`: beheerregel bijgewerkt.
+  - Getest: `npm run typecheck` en `npm run build` slagen.

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { PawMark } from "@/components/shell";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isAdminAccount } from "@/lib/auth";
 import { initials } from "@/lib/format";
 
 export default async function PublicLayout({ children }: { children: React.ReactNode }) {
@@ -25,12 +25,14 @@ export default async function PublicLayout({ children }: { children: React.React
             >
               Hoe het werkt
             </a>
-            <Link
-              href="/beheer"
-              className="hidden rounded-full px-3 py-2 text-sm font-medium text-muted transition-colors hover:text-ink sm:block"
-            >
-              Beheer
-            </Link>
+            {isAdminAccount(user) ? (
+              <Link
+                href="/beheer"
+                className="hidden rounded-full px-3 py-2 text-sm font-medium text-muted transition-colors hover:text-ink sm:block"
+              >
+                Beheer
+              </Link>
+            ) : null}
             {user ? (
               <Link
                 href="/account"

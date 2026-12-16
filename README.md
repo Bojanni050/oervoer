@@ -501,8 +501,11 @@ De app draait op de Plesk-server van Strato als subdomein van `studiovanderheide
 - **Proxy:** Plesk-nginx (80/443) → Node. De regel staat in
   `/var/www/vhosts/system/oer.studiovanderheide.nl/conf/vhost_nginx.conf`.
 
-`/beheer` valt onder de gewone app-login. Uitgelogde bezoekers gaan naar `/inloggen`, accounts
-zonder admin-rol naar `/account`. Een bestaand account promoveren doe je op de server:
+`/beheer` is alleen toegankelijk voor het account `bojan@studiovanderheide.nl` met rol `admin`
+(`isAdminAccount` in `src/lib/auth.ts`); andere accounts, ook met rol `admin`, worden naar
+`/account?fout=geen-toegang` gestuurd. Uitgelogde bezoekers gaan naar `/inloggen` en de
+Beheer-link in de navigatie is alleen voor dat account zichtbaar. Een account de admin-rol geven
+doe je op de server:
 
 ```bash
 cd /var/www/vhosts/studiovanderheide.nl/oer.studiovanderheide.nl/app

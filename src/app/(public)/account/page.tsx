@@ -5,7 +5,7 @@ import { deletePetAction, logoutAction } from "@/app/account-actions";
 import { ConfirmButton } from "@/components/confirm-button";
 import { ProfileForm } from "@/components/profile-form";
 import { formatAdviceGrams, styleLabel } from "@/lib/advice";
-import { requireUser } from "@/lib/auth";
+import { isAdminAccount, requireUser } from "@/lib/auth";
 import { listAdvicesForUser, listPets } from "@/lib/db";
 import { formatDate, initials } from "@/lib/format";
 
@@ -75,7 +75,7 @@ export default async function AccountPage({
             <ProfileForm user={user} />
           </div>
 
-          {user.role === "admin" ? (
+          {isAdminAccount(user) ? (
             <Link href="/beheer" className="btn btn-secondary mt-4 w-full justify-center text-xs">
               Naar beheer
               <ArrowRight className="size-3.5" strokeWidth={1.9} />

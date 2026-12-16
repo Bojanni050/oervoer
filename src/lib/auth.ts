@@ -62,10 +62,23 @@ export async function requireUser(nextPath = "/account"): Promise<UserRecord> {
   return user;
 }
 
+/** Alleen dit account krijgt toegang tot /beheer, ook als een ander account admin is. */
+export const BEHEER_EMAIL = "bojan@studiovanderheide.nl";
+
+export function isAdminAccount(
+  user: Pick<UserRecord, "email" | "role"> | null | undefined,
+): boolean {
+  return Boolean(
+    user &&
+      user.role === "admin" &&
+      normalizeEmail(user.email) === BEHEER_EMAIL,
+  );
+}
+
 export async function requireAdmin(nextPath = "/beheer"): Promise<UserRecord> {
   const user = await getCurrentUser();
   if (!user) redirect(`/inloggen?next=${encodeURIComponent(nextPath)}`);
-  if (user.role !== "admin") redirect("/account?fout=geen-toegang");
+  if (!isAdminAccount(user)) redirect("/account?fout=geen-toegang");
   return user;
 }
 
