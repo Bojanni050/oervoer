@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, LayoutDashboard } from "lucide-react";
+import { ArrowLeft, LayoutDashboard, Users } from "lucide-react";
 
 const NAV = [
   { href: "/beheer", label: "Productcatalogus", icon: LayoutDashboard },
+  { href: "/beheer/gebruikers", label: "Gebruikers", icon: Users },
 ];
 
 export function PawMark() {
@@ -23,6 +24,10 @@ export function PawMark() {
 
 export function Sidebar() {
   const pathname = usePathname();
+  const isActive = (href: string) =>
+    href === "/beheer"
+      ? pathname === "/beheer"
+      : pathname === href || pathname.startsWith(`${href}/`);
 
   return (
     <>
@@ -37,7 +42,7 @@ export function Sidebar() {
 
         <nav className="mt-9 flex flex-col gap-1">
           {NAV.map(({ href, label, icon: Icon }) => {
-            const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+            const active = isActive(href);
             return (
               <Link
                 key={href}
@@ -64,7 +69,7 @@ export function Sidebar() {
             Naar de adviesapp
           </Link>
           <p className="text-xs leading-relaxed text-muted">
-            Rauw voer voor honden en katten. Adviezen en de productcatalogus.
+            Rauw voer voor honden en katten. Mensen, dieren, adviezen en de productcatalogus.
           </p>
           <p className="font-mono text-[0.62rem] uppercase tracking-[0.14em] text-muted/70">
             OerVoer · sinds 2014
@@ -79,7 +84,7 @@ export function Sidebar() {
         </Link>
         <nav className="ml-auto flex items-center gap-1">
           {NAV.map(({ href, label, icon: Icon }) => {
-            const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+            const active = isActive(href);
             return (
               <Link
                 key={href}

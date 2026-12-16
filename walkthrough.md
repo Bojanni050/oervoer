@@ -651,3 +651,21 @@
   - Getest: `npm run typecheck` en `npm run build` slagen. Playwright met tijdelijke admin:
     `/beheer` toont 48 kaarten van 826 producten, bronfilter en zoekopdracht `frolic` geven
     2 Jumbo-producten, `/beheer/orders` geeft 404, nav bevat alleen Productcatalogus.
+
+## 2026-12-17 (Tabblad Gebruikers in beheer)
+
+- Findings: Beheer had na het vervangen van de orders alleen de productcatalogus. Bo wil op een
+  ander tabblad de geregistreerde mensen met hun dieren en adviezen zien.
+- Conclusions: `/beheer/gebruikers` toont per account een kaart met avatar/naam/e-mail/rol en
+  lid sinds, daaronder de opgeslagen dieren (soort, gewicht, pup, vermijdingen) en de gemaakte
+  adviezen (stijl, pakket, gram per dag, datum, link naar `/advies/<id>`). Bovenin totalen van
+  mensen, dieren en adviezen. `listUserOverviews()` in `db.ts` levert de gegevens; de sidebar
+  heeft nu twee tabs (Productcatalogus en Gebruikers) met een exacte active-check voor
+  `/beheer`.
+- Actions:
+  - `src/lib/db.ts`: `UserOverview` en `listUserOverviews()`.
+  - `src/app/(beheer)/beheer/gebruikers/page.tsx` (nieuw).
+  - `src/components/shell.tsx`: nav uitgebreid en active-check aangepast.
+  - `README.md`: beheer en projectstructuur bijgewerkt.
+  - Getest: `npm run typecheck` en `npm run build` slagen; `/beheer/gebruikers` lokaal met
+    tijdelijke admin gecontroleerd.

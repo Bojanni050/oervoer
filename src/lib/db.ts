@@ -232,6 +232,25 @@ export function listAdvicesForUser(userId: number): AdviceRecord[] {
   ).map(mapAdvice);
 }
 
+export interface UserOverview {
+  user: UserRecord;
+  pets: PetRecord[];
+  advices: AdviceRecord[];
+}
+
+/** Alle geregistreerde mensen met hun dieren en gemaakte adviezen, voor beheer. */
+export function listUserOverviews(): UserOverview[] {
+  const db = openDb();
+  const users = (
+    db.prepare("SELECT * FROM users ORDER BY created_at DESC, id DESC").all() as SqlRow[]
+  ).map(mapUser);
+  return users.map((user) => ({
+    user,
+    pets: listPets(user.id),
+    advices: listAdvicesForUser(user.id),
+  }));
+}
+
 export function getAdvice(id: string): AdviceRecord | null {
   const db = openDb();
   const row = db.prepare("SELECT * FROM advices WHERE id = ?").get(id) as SqlRow | undefined;

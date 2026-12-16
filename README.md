@@ -61,6 +61,9 @@ npm start
   catalogusbron en bladeren door de resultaten.
 - **Cijfers** — het aantal producten, hoeveel er calcium en energie hebben, en het aantal
   adviezen; daarnaast de laatste catalogusscan.
+- **Gebruikers** — tweede tabblad met alle geregistreerde mensen: per account de opgeslagen
+  dieren (soort, gewicht, pup, vermijdingen) en de gemaakte adviezen (stijl, pakket, gram per
+  dag, datum) met een link naar het advies, plus totalen van mensen, dieren en adviezen.
 - **Geen orders meer** — de orderpagina's, het orderformulier en de orderserveracties zijn
   verwijderd. Alleen het account `bojan@studiovanderheide.nl` met rol `admin` kan bij beheer;
   de Beheer-link is voor andere bezoekers niet zichtbaar.
@@ -432,6 +435,7 @@ src/
     foto/[id]/route.ts       foto's uit de database
     (beheer)/beheer/
       page.tsx               productcatalogus (grid, zoeken, bronfilter, paginering)
+      gebruikers/page.tsx    geregistreerde mensen met dieren en adviezen
       layout.tsx             sidebar
     actions.ts               server action (advies opslaan)
     voercheck-actions.ts     server actions (dagboek, deel-link)
