@@ -279,11 +279,17 @@ de homepage (`/?tab=voercheck`).
 - **Uitkomst** — totaal gram, droge stof, calcium en fosfor per 100 g droge stof, Ca:P, energie,
   eiwit en vet, en het oordeel tegen de band van dat dier. Dezelfde rekenkern als het advies
   (`src/lib/minerals.ts`), dus geen tweede waarheid over calcium.
+- **Portie** — het gewicht van het gekozen dier (of een gastgewicht) bepaalt de aangeraden
+  rauwe portie en energie (`dailyGramsFor` en 177 kcal/100 g rauw menu). De check vergelijkt de
+  werkelijk gevoerde energie: onder 85% is "te weinig", boven 115% is "te veel", daartussen
+  "goed". Ontbreekt een energiewaarde, dan blijft de portie onbekend.
 - **Volledige FEDIAF-toets** — `src/lib/fediaf.ts` bevat de FEDIAF 2025-tabellen (hond/kat,
   volwassen/pup) per 100 g DS: eiwit, vet, aminozuren, vetzuren, mineralen en vitaminen. De
-  voercheck toetst elk nutriënt dat voor alle regels bekend is en zet de rest expliciet op
-  `onbekend`; ontbrekend telt nooit als nul en een product wordt nooit als "compleet" aangenomen.
-  Bij aanwezigheid van brok gelden de droge-voedingminima voor seleen en taurine.
+  voercheck toont per nutriënt de dagelijkse inname, het dagelijkse minimum op basis van de
+  aangeraden energie en de toets per 100 g DS, en noemt tekorten en overschotten apart. Elk
+  nutriënt dat voor alle regels bekend is wordt getoetst; de rest staat expliciet op `onbekend`
+  en telt nooit als nul, tekort of "compleet". Bij aanwezigheid van brok gelden de
+  droge-voedingminima voor seleen en taurine.
 - **Bewaren** — per dier en per dag in `diet_items`, met de waarden van dat moment (een latere
   cataloguswijziging verandert het verleden niet). Het dagboek staat onder de check.
 - **Delen** — een momentopname met een eigen, niet te raden link (`/voercheck/r/<token>`, tabel

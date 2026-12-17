@@ -160,7 +160,9 @@ export async function shareVoercheckAction(formData: FormData): Promise<void> {
   const regels = leesRegels(formData);
   if (regels.length === 0) redirect("/?tab=voercheck&fout=leeg");
 
-  const check = voercheckTotals(regels, ras, pup);
+  const check = voercheckTotals(regels, ras, pup, {
+    weightKg: numOrNull(formData.get("gewicht")),
+  });
 
   const id = newSessionToken().slice(0, 22);
   saveDietReport({

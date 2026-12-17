@@ -59,6 +59,7 @@ export default async function HomePage({
     publicId: pet.publicId,
     name: pet.name,
     ras: pet.ras,
+    weight: pet.weight,
     pup: pet.pup,
   }));
   const dagboek = voercheck && gekozenDier

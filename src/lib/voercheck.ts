@@ -10,6 +10,7 @@ import {
   type FediafNutrientStandard,
   type NutrientKey,
 } from "./fediaf";
+import { dailyGramsFor, recommendedDailyKcalFor } from "./advice";
 import type { Dier } from "./types";
 
 /**
@@ -75,6 +76,10 @@ export interface VoercheckTotals {
 export type FediafStatus = "laag" | "ok" | "hoog" | "onbekend";
 
 export interface FediafRow extends FediafNutrientStandard {
+  /** Binnenkrijgen per dag (in de eenheid van de norm); null als een waarde ontbreekt. */
+  dailyAmount: number | null;
+  /** Minimaal nodig per dag op basis van de aangeraden energie; null zonder gewicht/norm. */
+  dailyMin: number | null;
   /** Binnenkrijgen per 100 g droge stof; null als (een van) de waarden ontbreekt. */
   value: number | null;
   status: FediafStatus;
@@ -89,10 +94,27 @@ export interface FediafReport {
   summary: string;
 }
 
+export type PortionStatus = "weinig" | "goed" | "veel" | "onbekend";
+
+export interface PortionReport {
+  weightKg: number | null;
+  /** Aangeraden rauwe portie in gram per dag (bestaande adviesregel). */
+  recommendedRawGrams: number | null;
+  /** Aangeraden energie in kcal per dag. */
+  recommendedKcal: number | null;
+  /** Werkelijk binnen gekregen energie; null als een energiewaarde ontbreekt. */
+  actualKcal: number | null;
+  /** Werkelijke energie gedeeld door aangeraden energie. */
+  ratio: number | null;
+  status: PortionStatus;
+  message: string;
+}
+
 export interface VoercheckResult {
   totals: VoercheckTotals;
   report: MineralReport;
   fediaf: FediafReport;
+  portion: PortionReport;
   /** Hoeveel regels geen eigen calciumwaarde hadden. */
   zonderCalcium: number;
 }
@@ -130,21 +152,39 @@ function fediafReport(
   ras: Dier,
   pup: boolean,
   dryMatterGrams: number | null,
+  recommendedKcal: number | null,
 ): FediafReport {
   const dryFood = items.some((item) => item.brok === true);
   const standards = fediafStandards(dietKeyFor(ras, pup), dryFood);
   const rows: FediafRow[] = standards.map((standard) => {
     const values = items.map((item) => nutrientValue(item, standard.key));
-    if (dryMatterGrams === null || dryMatterGrams <= 0 || values.some((value) => value === null)) {
-      return { ...standard, value: null, status: "onbekend" as const };
+    const allKnown = values.every((value) => value !== null);
+    const dailyAmount = allKnown
+      ? items.reduce((sum, item, index) => sum + (item.grams * (values[index] as number)) / 100, 0)
+      : null;
+    const dailyMin =
+      standard.min !== null && recommendedKcal !== null && recommendedKcal > 0
+        ? (standard.min * recommendedKcal) / 400
+        : null;
+    const value =
+      dailyAmount !== null && dryMatterGrams !== null && dryMatterGrams > 0
+        ? (dailyAmount / dryMatterGrams) * 100
+        : null;
+
+    let status: FediafStatus = "onbekend";
+    if (value !== null && dailyAmount !== null && (standard.min !== null || standard.max !== null)) {
+      status = "ok";
+      if (
+        standard.min !== null &&
+        (value < standard.min - 1e-6 ||
+          (dailyMin !== null && dailyAmount < dailyMin - 1e-6))
+      ) {
+        status = "laag";
+      } else if (standard.max !== null && value > standard.max + 1e-6) {
+        status = "hoog";
+      }
     }
-    const amount = items.reduce((sum, item, index) => sum + (item.grams * (values[index] as number)) / 100, 0);
-    const value = (amount / dryMatterGrams) * 100;
-    let status: FediafStatus = "ok";
-    if (standard.min === null && standard.max === null) status = "onbekend";
-    else if (standard.min !== null && value < standard.min - 1e-6) status = "laag";
-    else if (standard.max !== null && value > standard.max + 1e-6) status = "hoog";
-    return { ...standard, value, status };
+    return { ...standard, value, dailyAmount, dailyMin, status };
   });
   const known = rows.filter((row) => row.status !== "onbekend").length;
   const low = rows.filter((row) => row.status === "laag").length;
@@ -155,15 +195,104 @@ function fediafReport(
       : known === 0
         ? "Van dit rantsoen is nog geen enkel nutriënt met een FEDIAF-norm te toetsen."
         : low > 0 || high > 0
-          ? `${known} van ${rows.length} nutriënten te toetsen: ${low} onder de norm, ${high} boven de norm.`
+          ? `${known} van ${rows.length} nutriënten te toetsen: ${low} tekort, ${high} te veel.`
           : `${known} van ${rows.length} nutriënten te toetsen; die vallen binnen de FEDIAF-norm.`;
   return { rows, known, total: rows.length, dryFood, summary };
+}
+
+function portionReport(
+  items: VoercheckItem[],
+  ras: Dier,
+  weightKg: number | null | undefined,
+): PortionReport {
+  const weight =
+    typeof weightKg === "number" && Number.isFinite(weightKg) && weightKg >= 0.5 && weightKg <= 90
+      ? weightKg
+      : null;
+  const recommendedRawGrams = weight !== null ? Math.round(dailyGramsFor(ras, weight)) : null;
+  const recommendedKcal =
+    weight !== null ? Math.round(recommendedDailyKcalFor(ras, weight)) : null;
+  const zonderEnergie = items.filter(
+    (item) => item.energie === null || item.energie === undefined,
+  ).length;
+  const actualKcal =
+    items.length > 0 && zonderEnergie === 0 ? Math.round(sumBy(items, "energie")) : null;
+
+  if (items.length === 0) {
+    return {
+      weightKg: weight,
+      recommendedRawGrams,
+      recommendedKcal,
+      actualKcal: null,
+      ratio: null,
+      status: "onbekend",
+      message: "Vul eerst in wat je dier eet.",
+    };
+  }
+  if (weight === null) {
+    return {
+      weightKg: null,
+      recommendedRawGrams: null,
+      recommendedKcal: null,
+      actualKcal,
+      ratio: null,
+      status: "onbekend",
+      message: "Vul het gewicht van je dier in om de aangeraden portie te beoordelen.",
+    };
+  }
+  if (actualKcal === null || recommendedKcal === null || recommendedKcal <= 0) {
+    return {
+      weightKg: weight,
+      recommendedRawGrams,
+      recommendedKcal,
+      actualKcal: null,
+      ratio: null,
+      status: "onbekend",
+      message: `Energiewaarde ontbreekt voor ${zonderEnergie} regel(s): de portie is niet te beoordelen.`,
+    };
+  }
+
+  const ratio = actualKcal / recommendedKcal;
+  const percent = Math.round(ratio * 100);
+  const basis = `${actualKcal} kcal binnen (ca. ${percent}% van de aangeraden ${recommendedKcal} kcal per dag; ${recommendedRawGrams} g rauw)`; 
+  if (ratio < 0.85) {
+    return {
+      weightKg: weight,
+      recommendedRawGrams,
+      recommendedKcal,
+      actualKcal,
+      ratio,
+      status: "weinig",
+      message: `Te weinig gevoerd: ${basis}.`,
+    };
+  }
+  if (ratio > 1.15) {
+    return {
+      weightKg: weight,
+      recommendedRawGrams,
+      recommendedKcal,
+      actualKcal,
+      ratio,
+      status: "veel",
+      message: `Te veel gevoerd: ${basis}.`,
+    };
+  }
+  return {
+    weightKg: weight,
+    recommendedRawGrams,
+    recommendedKcal,
+    actualKcal,
+    ratio,
+    status: "goed",
+    message: `Goed gevoerd: ${basis}.`,
+  };
 }
 
 export function voercheckTotals(
   items: VoercheckItem[],
   ras: Dier,
   pup: boolean,
+  options: { weightKg?: number | null } = {},
 ): VoercheckResult {
   const grams = items.reduce((sum, item) => sum + Math.max(0, item.grams), 0);
   const calcium = sumBy(items, "calcium");
@@ -195,7 +324,8 @@ export function voercheckTotals(
     { basis: "drogeStof" },
   );
 
-  const fediaf = fediafReport(items, ras, pup, dryMatterGrams);
+  const portion = portionReport(items, ras, options.weightKg);
+  const fediaf = fediafReport(items, ras, pup, dryMatterGrams, portion.recommendedKcal);
 
   const totals: VoercheckTotals = {
     grams,
@@ -218,6 +348,7 @@ export function voercheckTotals(
     totals,
     report,
     fediaf,
+    portion,
     zonderCalcium: items.filter((item) => item.calcium === null || item.calcium === undefined).length,
   };
 }

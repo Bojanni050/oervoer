@@ -701,3 +701,29 @@
   opent.
 - Actions: `src/app/(public)/account/page.tsx` uitgebreid; `npm run typecheck` en
   `npm run build` slagen.
+
+## 2026-12-17 (Voercheck: gewicht, portie en dagelijkse minima)
+
+- Findings: De voercheck ("Wat voer je nu?") telde alleen op wat er binnenkwam en toetste
+  nutriënten per 100 g DS; het gewicht van het dier en de aangeraden portie ontbraken, en
+  tekorten/overschotten stonden niet apart.
+- Conclusions: De voercheck krijgt het gewicht van het gekozen dier mee (en voor gasten een
+  gewichtveld). De aangeraden portie is de bestaande rauwe portie (25/35 g per kg) omgerekend
+  naar ongeveer 177 kcal per 100 g; de werkelijke energie wordt daartegen vergeleken (<85% te
+  weinig, 85–115% goed, >115% te veel). De FEDIAF-toets rekent per nutriënt de dagelijkse
+  inname en het minimaal nodige per dag uit (norm per 100 g DS × aangeraden kcal / 400), toetst
+  daarnaast per 100 g DS en noemt tekorten en overschotten expliciet; onbekend blijft onbekend.
+- Actions:
+  - `src/lib/advice.ts`: `RAW_MENU_KCAL_PER_100G` en `recommendedDailyKcalFor`.
+  - `src/lib/voercheck.ts`: `PortionReport`, `dailyAmount`/`dailyMin` op `FediafRow`,
+    portievergelijking en optie `weightKg` op `voercheckTotals`.
+  - `src/components/fediaf-table.tsx`: dagelijkse kolommen, tekort/te veel-samenvatting en
+    duidelijke scheiding met onbekend.
+  - `src/components/voercheck-panel.tsx`, `src/app/(public)/page.tsx`,
+    `src/app/voercheck-actions.ts`, `src/app/voercheck/r/[token]/page.tsx`: gewicht van dier
+    (en gastveld), portiemelding, verborgen gewicht voor deel-link en weergave op de deelpagina.
+  - `README.md`: voercheckuitleg bijgewerkt.
+  - Getest: `npm run typecheck` en `npm run build` slagen. Rekenkern: 100 g DARF Vol Regular
+    bij 20 kg hond → 395 van 885 kcal (45%, te weinig), eiwit 24 vs min. 46 g (tekort);
+    224 g → 885 kcal (goed). Playwright met 12,5 kg hond: portiemelding "Te weinig gevoerd:
+    395 kcal (71% van 553 kcal; 313 g rauw)" en FEDIAF-tabel toont tekort eiwit (24 vs min. 29 g).

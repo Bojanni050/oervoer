@@ -131,6 +131,12 @@ export default async function VoercheckRapportPage({
       </section>
 
       {totals ? <p className="text-sm text-muted">{totals.message}</p> : null}
+      {check?.portion ? (
+        <p className="mt-4 rounded-xl border border-line bg-paper p-4 text-sm">
+          <span className="font-medium">Portie: </span>
+          {check.portion.message}
+        </p>
+      ) : null}
       {check ? <FediafTable report={check.fediaf} /> : null}
 
       <p className="text-xs text-muted">

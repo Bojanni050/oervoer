@@ -12,6 +12,7 @@ export interface VoercheckPet {
   publicId: string;
   name: string;
   ras: Dier;
+  weight: number;
   pup: boolean;
 }
 
@@ -51,12 +52,28 @@ export function VoercheckPanel({ pets, defaultPetId, loggedIn, vandaag }: Props)
   const [zoeken, setZoeken] = useState(false);
   const [rows, setRows] = useState<VoercheckItem[]>([]);
   const [melding, setMelding] = useState("");
+  const [guestWeight, setGuestWeight] = useState("");
 
   const pet = pets.find((entry) => entry.publicId === petId);
   const ras: Dier = pet?.ras ?? "HOND";
   const pup = pet?.pup ?? false;
-  const result = useMemo(() => voercheckTotals(rows, ras, pup), [rows, ras, pup]);
-  const { totals, report } = result;
+  const guestWeightNumber = Number.parseFloat(guestWeight.replace(",", "."));
+  const gewicht =
+    pet?.weight ??
+    (Number.isFinite(guestWeightNumber) && guestWeightNumber >= 0.5 && guestWeightNumber <= 90
+      ? guestWeightNumber
+      : null);
+  const result = useMemo(
+    () => voercheckTotals(rows, ras, pup, { weightKg: gewicht }),
+    [rows, ras, pup, gewicht],
+  );
+  const { totals, report, portion } = result;
+  const portieTone =
+    portion.status === "goed"
+      ? "border-moss/25 bg-moss-soft/60 text-moss"
+      : portion.status === "onbekend"
+        ? "border-line bg-paper text-muted"
+        : "border-rust/30 bg-rust-soft text-rust";
 
   useEffect(() => {
     const term = query.trim();
@@ -146,12 +163,23 @@ export function VoercheckPanel({ pets, defaultPetId, loggedIn, vandaag }: Props)
                 {pets.map((entry) => (
                   <option key={entry.publicId} value={entry.publicId}>
                     {entry.name} ({entry.ras === "KAT" ? "kat" : "hond"}
-                    {entry.pup ? ", pup" : ""})
+                    {entry.pup ? ", pup" : ""} · {String(entry.weight).replace(".", ",")} kg)
                   </option>
                 ))}
               </select>
             </label>
-          ) : null}
+          ) : (
+            <label className="block text-sm">
+              <span className="mb-1 block text-xs text-muted">Gewicht van je dier (kg)</span>
+              <input
+                className="input w-32"
+                inputMode="decimal"
+                placeholder="bijv. 15"
+                value={guestWeight}
+                onChange={(event) => setGuestWeight(event.target.value)}
+              />
+            </label>
+          )}
         </div>
 
         <div className="relative">
@@ -300,6 +328,11 @@ export function VoercheckPanel({ pets, defaultPetId, loggedIn, vandaag }: Props)
           />
         </div>
 
+        <div className={`mt-4 rounded-xl border p-4 text-sm ${portieTone}`}>
+          <p className="font-medium">Portie</p>
+          <p className="mt-1">{portion.message}</p>
+        </div>
+
         <p className="mt-4 text-sm text-muted">{voercheckSamenvatting(result)}</p>
         {rows.length > 0 ? <FediafTable report={result.fediaf} /> : null}
         <p className="mt-2 text-xs text-muted">
@@ -321,6 +354,7 @@ export function VoercheckPanel({ pets, defaultPetId, loggedIn, vandaag }: Props)
             <input type="hidden" name="petName" value={pet?.name ?? ""} />
             <input type="hidden" name="ras" value={ras} />
             <input type="hidden" name="pup" value={pup ? "1" : "0"} />
+            <input type="hidden" name="gewicht" value={gewicht ?? ""} />
             <input type="hidden" name="day" value={vandaag} />
             <input type="hidden" name="regels" value={regelsJson} />
             <button type="submit" className="btn btn-secondary" disabled={rows.length === 0}>

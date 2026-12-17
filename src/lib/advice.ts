@@ -141,6 +141,14 @@ export function dailyGramsFor(ras: Dier, weight: number): number {
   return weight * weightFactorFor(ras) * 1000;
 }
 
+/** Gemiddelde energie van het rauwe menu (kcal per 100 g), uit de samenstellingsdelen. */
+export const RAW_MENU_KCAL_PER_100G = 177;
+
+/** Aangeraden dagelijkse energie (kcal), op basis van de rauwe portie van dit dier. */
+export function recommendedDailyKcalFor(ras: Dier, weight: number): number {
+  return (dailyGramsFor(ras, weight) * RAW_MENU_KCAL_PER_100G) / 100;
+}
+
 export function mealsPerDayFor(pup: boolean): number {
   return pup ? 3 : 2;
 }
