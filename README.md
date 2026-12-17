@@ -50,6 +50,9 @@ npm start
 - **Account** — registreren met naam, e-mail en een optionele profielfoto. Daarna kun je je
   dieren opslaan met foto, gewicht en wensen, en al je adviezen terugvinden op `/account`.
   Een dier kiezen in de wizard vult de gegevens voor je in.
+- **Wachtwoord vergeten** — via de link op de inlogpagina vraag je een nieuw wachtwoord aan.
+  De app verstuurt geen automatische e-mail; de beheerder ziet de aanvraag bij Gebruikers in
+  beheer, stelt een nieuw wachtwoord in en laat weten hoe je weer kunt inloggen.
 - **Uitleg in gewone taal** — de interne pakketnamen zijn vertaald naar wat ze betekenen:
   *meer gemalen*, *meer karkas*, *van beide wat* en *gemengd brok en vlees*.
 
@@ -64,6 +67,8 @@ npm start
 - **Gebruikers** — tweede tabblad met alle geregistreerde mensen: per account de opgeslagen
   dieren (soort, gewicht, pup, vermijdingen) en de gemaakte adviezen (stijl, pakket, gram per
   dag, datum) met een link naar het advies, plus totalen van mensen, dieren en adviezen.
+  Openstaande wachtwoordaanvragen staan bovenaan; de beheerder stelt daar een nieuw wachtwoord
+  in (minimaal 8 tekens), waarna de gebruiker wordt uitgelogd en de aanvraag verdwijnt.
 - **Geen orders meer** — de orderpagina's, het orderformulier en de orderserveracties zijn
   verwijderd. Alleen het account `bojan@studiovanderheide.nl` met rol `admin` kan bij beheer;
   de Beheer-link is voor andere bezoekers niet zichtbaar.
@@ -433,6 +438,7 @@ src/
       page.tsx               advieswizard en uitleg
       advies/[id]/page.tsx   printbaar advies
       inloggen/page.tsx      inloggen
+      wachtwoord-vergeten/page.tsx  wachtwoordaanvraag versturen
       registreren/page.tsx   account aanmaken
       account/page.tsx       profiel, dieren en adviezen
       account/dieren/        dier toevoegen en bewerken
@@ -444,8 +450,9 @@ src/
       gebruikers/page.tsx    geregistreerde mensen met dieren en adviezen
       layout.tsx             sidebar
     actions.ts               server action (advies opslaan)
+    beheer-actions.ts        server action (wachtwoordaanvraag afhandelen)
     voercheck-actions.ts     server actions (dagboek, deel-link)
-    account-actions.ts       server actions (registreren, inloggen, dieren, profiel)
+    account-actions.ts       server actions (registreren, inloggen, wachtwoord vergeten, dieren, profiel)
   components/                wizard, voercheck, fediaf-tabel, formulieren, printknop, foto-upload, UI
   lib/
     advice.ts                dagrantsoen en menu-opbouw voor het advies
@@ -489,8 +496,8 @@ De SQLite-database staat in `.data/oervoer.db` en is git-ignored. Verwijder het 
 opnieuw te beginnen; de volgende start maakt de tabellen opnieuw aan (de catalogus moet daarna
 opnieuw gescand worden).
 
-De tabellen zijn `advices`, `users`, `pets`, `sessions`, `photos`, `diet_items`,
-`diet_reports` en de catalogustabellen `catalog_sources`, `catalog_products`, `catalog_runs`,
+De tabellen zijn `advices`, `users`, `pets`, `sessions`, `password_reset_requests`, `photos`,
+`diet_items`, `diet_reports` en de catalogustabellen `catalog_sources`, `catalog_products`, `catalog_runs`,
 `catalog_changes` en `catalog_aliases`. De tabel `orders` is niet langer onderdeel van het schema
 en wordt niet meer gebruikt; in bestaande databases kan hij met oude rijen blijven staan, net als
 de oude tabellen `products`, `picklists` en `shop_products`. In `advices.likes` staan de gekozen
@@ -572,8 +579,9 @@ backups. Handmatig een extra backup maken kan met:
   voorraad.
 - Het advies is een berekening, geen medisch advies. Bij puppy's, kittens en dieren met een
   aandoening staat een waarschuwing om met de dierenarts te overleggen.
-- Accounts zijn bewust eenvoudig: geen e-mailverificatie, wachtwoord-reset of inloggen via een
-  externe provider. Een vergeten wachtwoord kan alleen door de beheerder worden hersteld.
+- Accounts zijn bewust eenvoudig: geen e-mailverificatie, automatische e-mail-reset of inloggen
+  via een externe provider. Een vergeten wachtwoord gaat via een aanvraag op de inlogpagina die
+  de beheerder in beheer afhandelt.
 - De originele brieven (de begeleidende brief per pakkettype) en de Magento-import zijn nog
   niet overgezet. De briefteksten staan in `data/brief*.txt` en de Django-templates in
   `oervoer-django/oervoer/src/wizard/templates/`.

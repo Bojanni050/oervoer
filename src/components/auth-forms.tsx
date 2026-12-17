@@ -3,7 +3,11 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { ArrowRight } from "lucide-react";
-import { loginAction, registerAction } from "@/app/account-actions";
+import {
+  loginAction,
+  registerAction,
+  requestPasswordResetAction,
+} from "@/app/account-actions";
 import { PhotoField } from "@/components/photo-field";
 
 function ErrorNote({ error }: { error?: string }) {
@@ -11,6 +15,15 @@ function ErrorNote({ error }: { error?: string }) {
   return (
     <p className="rounded-xl border border-rust/30 bg-rust-soft px-4 py-3 text-sm text-rust">
       {error}
+    </p>
+  );
+}
+
+function SuccessNote({ text }: { text?: string }) {
+  if (!text) return null;
+  return (
+    <p className="rounded-xl border border-moss/25 bg-moss-soft px-4 py-3 text-sm text-moss">
+      {text}
     </p>
   );
 }
@@ -42,6 +55,14 @@ export function LoginForm({ next }: { next: string }) {
           required
         />
       </label>
+      <p className="text-right text-xs">
+        <Link
+          href={`/wachtwoord-vergeten?next=${encodeURIComponent(next)}`}
+          className="font-medium text-moss hover:underline"
+        >
+          Wachtwoord vergeten?
+        </Link>
+      </p>
       <ErrorNote error={state.error} />
       <button type="submit" disabled={pending} className="btn btn-primary w-full justify-center">
         {pending ? "Bezig…" : "Inloggen"}
@@ -54,6 +75,41 @@ export function LoginForm({ next }: { next: string }) {
           className="font-medium text-moss hover:underline"
         >
           Maak er een aan
+        </Link>
+      </p>
+    </form>
+  );
+}
+
+export function ForgotPasswordForm() {
+  const [state, action, pending] = useActionState(requestPasswordResetAction, {});
+
+  return (
+    <form action={action} className="surface space-y-4 p-6 sm:p-7">
+      <label className="field">
+        <span>E-mailadres van je account</span>
+        <input
+          className="input"
+          type="email"
+          name="email"
+          autoComplete="email"
+          required
+          placeholder="jij@voorbeeld.nl"
+        />
+      </label>
+      <p className="text-xs leading-relaxed text-muted">
+        We sturen geen automatische e-mail. De beheerder ziet je aanvraag en neemt contact met je
+        op om een nieuw wachtwoord in te stellen.
+      </p>
+      <ErrorNote error={state.error} />
+      <SuccessNote text={state.success} />
+      <button type="submit" disabled={pending} className="btn btn-primary w-full justify-center">
+        {pending ? "Bezig…" : "Aanvraag versturen"}
+        <ArrowRight className="size-4" strokeWidth={1.9} />
+      </button>
+      <p className="text-center text-sm text-muted">
+        <Link href="/inloggen" className="font-medium text-moss hover:underline">
+          Terug naar inloggen
         </Link>
       </p>
     </form>

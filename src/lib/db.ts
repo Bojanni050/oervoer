@@ -76,6 +76,15 @@ function openDb(): DatabaseSync {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS password_reset_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      email TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TEXT NOT NULL,
+      handled_at TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS pets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       public_id TEXT NOT NULL UNIQUE,
@@ -93,6 +102,7 @@ function openDb(): DatabaseSync {
 
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
     CREATE INDEX IF NOT EXISTS idx_pets_user ON pets(user_id);
+    CREATE INDEX IF NOT EXISTS idx_password_reset_status ON password_reset_requests(status);
 
     -- Dieetdagboek: wat een baasje per dag voert, met de waarden van dat moment
     -- (een latere cataloguswijziging mag het verleden niet veranderen).
@@ -351,6 +361,77 @@ export function updateUserProfile(
     input.photoId ?? null,
     userId,
   );
+}
+
+export interface PasswordResetRequestRecord {
+  id: number;
+  userId: number;
+  email: string;
+  createdAt: string;
+}
+
+/** Legt een wachtwoordaanvraag vast als het account bestaat (stil als het niet bestaat). */
+export function createPasswordResetRequest(email: string): void {
+  const user = getUserByEmail(email);
+  if (!user) return;
+  const db = openDb();
+  const stamp = new Date().toISOString();
+  const existing = db
+    .prepare("SELECT id FROM password_reset_requests WHERE user_id = ? AND status = 'open'")
+    .get(user.id) as SqlRow | undefined;
+  if (existing) {
+    db.prepare("UPDATE password_reset_requests SET created_at = ? WHERE id = ?").run(
+      stamp,
+      Number(existing.id),
+    );
+    return;
+  }
+  db.prepare(
+    `INSERT INTO password_reset_requests (user_id, email, status, created_at)
+     VALUES (?, ?, 'open', ?)`,
+  ).run(user.id, user.email, stamp);
+}
+
+export function listOpenPasswordResetRequests(): PasswordResetRequestRecord[] {
+  const db = openDb();
+  const rows = db
+    .prepare(
+      `SELECT id, user_id, email, created_at
+         FROM password_reset_requests
+        WHERE status = 'open'
+        ORDER BY created_at DESC, id DESC`,
+    )
+    .all() as SqlRow[];
+  return rows.map((row) => ({
+    id: Number(row.id),
+    userId: Number(row.user_id),
+    email: String(row.email),
+    createdAt: String(row.created_at),
+  }));
+}
+
+/**
+ * Stelt een nieuw wachtwoord in voor de gebruiker van een open aanvraag, logt
+ * diens sessies uit en markeert alle open aanvragen van die gebruiker als
+ * afgehandeld. Geeft false als de aanvraag niet (meer) openstaat.
+ */
+export function resolvePasswordReset(
+  requestId: number,
+  userId: number,
+  passwordHash: string,
+): boolean {
+  const db = openDb();
+  const request = db
+    .prepare("SELECT id, user_id FROM password_reset_requests WHERE id = ? AND status = 'open'")
+    .get(requestId) as SqlRow | undefined;
+  if (!request || Number(request.user_id) !== userId) return false;
+  const stamp = new Date().toISOString();
+  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(passwordHash, userId);
+  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+  db.prepare(
+    "UPDATE password_reset_requests SET status = 'afgehandeld', handled_at = ? WHERE user_id = ? AND status = 'open'",
+  ).run(stamp, userId);
+  return true;
 }
 
 export function createSession(userId: number, tokenHash: string, expiresAt: string): void {

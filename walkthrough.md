@@ -727,3 +727,28 @@
     bij 20 kg hond → 395 van 885 kcal (45%, te weinig), eiwit 24 vs min. 46 g (tekort);
     224 g → 885 kcal (goed). Playwright met 12,5 kg hond: portiemelding "Te weinig gevoerd:
     395 kcal (71% van 553 kcal; 313 g rauw)" en FEDIAF-tabel toont tekort eiwit (24 vs min. 29 g).
+
+## 2026-12-17 (Wachtwoord vergeten)
+
+- Findings: De app verstuurt geen e-mail en had geen wachtwoord-resetflow; de enige optie was
+  handmatig in de database. Op de inlogpagina ontbrak een "Wachtwoord vergeten?"-link.
+- Conclusions: Zonder e-mailkoppeling is een selfservice-tokenlink niet veilig. Daarom vraagt de
+  gebruiker op `/wachtwoord-vergeten` een reset aan; de aanvraag wordt in
+  `password_reset_requests` vastgelegd (alleen als het account bestaat, met generieke melding).
+  De beheerder ziet open aanvragen bovenaan `/beheer/gebruikers`, stelt daar een nieuw wachtwoord
+  in en de gebruiker wordt uitgelogd. Wachtwoord wordt met scrypt gehasht; de aanvraag wordt
+  afgehandeld.
+- Actions:
+  - `src/lib/db.ts`: tabel `password_reset_requests` + `createPasswordResetRequest`,
+    `listOpenPasswordResetRequests`, `resolvePasswordReset`.
+  - `src/app/account-actions.ts`: `requestPasswordResetAction`; `AuthFormState` heeft nu ook
+    `success`.
+  - `src/app/beheer-actions.ts` (nieuw): `handlePasswordResetAction` (admin-only, minimaal 8
+    tekens).
+  - `src/app/(public)/wachtwoord-vergeten/page.tsx` (nieuw) en
+    `src/components/auth-forms.tsx`: formulier, succesmelding en link "Wachtwoord vergeten?" op
+    de inlogpagina.
+  - `src/app/(beheer)/beheer/gebruikers/page.tsx`: openstaande aanvragen met formulier om een
+    nieuw wachtwoord in te stellen, plus succes/foutmelding.
+  - `README.md`: account, beheer, projectstructuur, database en bewust-niet-gedaan bijgewerkt.
+  - Getest: `npm run typecheck` en `npm run build` slagen.

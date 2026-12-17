@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import {
+  createPasswordResetRequest,
   createPet,
   createSession,
   createUser,
@@ -29,7 +30,7 @@ import {
 } from "@/lib/auth";
 import { photoFromForm } from "@/lib/photo";
 
-export type AuthFormState = { error?: string };
+export type AuthFormState = { error?: string; success?: string };
 
 function message(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
@@ -91,6 +92,24 @@ export async function loginAction(
   }
 
   redirect(next);
+}
+
+export async function requestPasswordResetAction(
+  _previous: AuthFormState,
+  formData: FormData,
+): Promise<AuthFormState> {
+  const email = normalizeEmail(String(formData.get("email") ?? ""));
+  try {
+    if (!validEmail(email)) throw new Error("Vul een geldig e-mailadres in.");
+    createPasswordResetRequest(email);
+  } catch (error) {
+    return { error: message(error, "Aanvraag versturen mislukt.") };
+  }
+  revalidatePath("/beheer/gebruikers");
+  return {
+    success:
+      "Als dit e-mailadres bij ons bekend is, is je aanvraag ontvangen. De beheerder neemt contact met je op en stelt een nieuw wachtwoord voor je in.",
+  };
 }
 
 export async function logoutAction(): Promise<void> {
